@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repository;
 
+use App\Scoring\CameraMatcher;
 use PDO;
 
 final class CameraRepository
@@ -16,8 +17,9 @@ final class CameraRepository
     }
 
     /**
-     * @param array{brand?: string, mount?: string, body_type?: string, sensor_format?: string} $filters
-     *        значения уже провалидированы контроллером
+     * @param array{brand?: string, mount?: string, body_type?: string, sensor_format?: string, use_case?: string} $filters
+     *        значения уже провалидированы контроллером.
+     *        use_case: только камеры с match >= RELEVANT_MIN, сортировка по убыванию соответствия
      * @return array{items: list<array<string, mixed>>, total: int}
      */
     public function search(array $filters, int $limit, int $offset): array
@@ -42,14 +44,32 @@ final class CameraRepository
             $params['sensor_format'] = $filters['sensor_format'];
         }
 
+        $join = '';
+        $match = 'NULL';
+        $order = 'b.name, c.model, c.id';
+        if (isset($filters['use_case'])) {
+            // Соответствие сценарию: процент из camera_use_cases, только подходящие камеры
+            $join = ' JOIN camera_use_cases cu ON cu.camera_id = c.id
+                      JOIN use_cases u ON u.id = cu.use_case_id AND u.slug = :use_case';
+            $where[] = 'cu.match >= :min_match';
+            $params['use_case'] = $filters['use_case'];
+            $params['min_match'] = CameraMatcher::RELEVANT_MIN;
+            $match = 'cu.match';
+            $order = 'cu.match DESC, b.name, c.model, c.id';
+        }
+
         $from = 'FROM cameras c
                  JOIN brands b ON b.id = c.brand_id
                  LEFT JOIN mounts m ON m.id = c.mount_id
                  JOIN sensor_formats sf ON sf.code = c.sensor_format'
+              . $join
               . ($where === [] ? '' : ' WHERE ' . implode(' AND ', $where));
 
         $count = $this->pdo->prepare("SELECT count(*) {$from}");
-        $count->execute($params);
+        foreach ($params as $name => $value) {
+            $count->bindValue(":{$name}", $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+        $count->execute();
         $total = (int) $count->fetchColumn();
 
         $stmt = $this->pdo->prepare(
@@ -59,13 +79,13 @@ final class CameraRepository
                     c.body_type, c.sensor_format, sf.name AS sensor_format_name,
                     c.megapixels, c.ibis, c.ibis_stops, c.video_max_resolution, c.video_max_fps,
                     c.iso_max, c.burst_fps, c.weather_sealed, c.weight_g, c.price_usd,
-                    c.release_year, c.verified
+                    c.release_year, c.verified, {$match} AS match
              {$from}
-             ORDER BY b.name, c.model
+             ORDER BY {$order}
              LIMIT :limit OFFSET :offset"
         );
         foreach ($params as $name => $value) {
-            $stmt->bindValue(":{$name}", $value);
+            $stmt->bindValue(":{$name}", $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
         }
         $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
         $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);

@@ -7,6 +7,7 @@ namespace App\Controller;
 use App\Http\HttpException;
 use App\Http\JsonResponse;
 use App\Repository\CameraRepository;
+use App\Repository\UseCaseRepository;
 
 final class CameraController
 {
@@ -15,12 +16,14 @@ final class CameraController
     private const SLUG_PATTERN = '/^[a-z0-9]+(-[a-z0-9]+)*$/';
     private const MAX_LIMIT = 100;
 
-    public function __construct(private readonly CameraRepository $cameras)
-    {
+    public function __construct(
+        private readonly CameraRepository $cameras,
+        private readonly UseCaseRepository $useCases,
+    ) {
     }
 
     /**
-     * GET /api/cameras?brand=sony&mount=sony-e&type=mirrorless&sensor=full_frame&limit=20&offset=0
+     * GET /api/cameras?use_case=portrait&brand=sony&mount=sony-e&type=mirrorless&sensor=full_frame&limit=20&offset=0
      *
      * @param array<string, mixed> $query
      */
@@ -39,6 +42,13 @@ final class CameraController
         }
         if (($sensor = $this->stringParam($query, 'sensor')) !== null) {
             $filters['sensor_format'] = $this->oneOf($sensor, self::SENSOR_FORMATS, 'sensor');
+        }
+
+        if (($useCase = $this->stringParam($query, 'use_case')) !== null) {
+            $filters['use_case'] = $this->slug($useCase, 'use_case');
+            if (!$this->useCases->exists($filters['use_case'])) {
+                throw new HttpException(400, "Unknown use case \"{$filters['use_case']}\"");
+            }
         }
 
         $limit = $this->intParam($query, 'limit', 50, 1, self::MAX_LIMIT);

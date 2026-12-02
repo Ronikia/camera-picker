@@ -1,46 +1,84 @@
-    <!doctype html>
+<!doctype html>
 <html lang="ru">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Каталог камер</title>
+    <title>Подбор — камеры под съёмку</title>
     <link rel="stylesheet" href="/css/app.css">
     <script type="module" src="/js/app.js"></script>
 </head>
 <body>
-<header class="page-header">
-    <h1>Каталог камер</h1>
+<header class="topbar">
+    <div class="topbar__inner">
+        <a class="logo" href="/">
+            <span class="logo__mark" aria-hidden="true"></span>
+            Подбор
+        </a>
+        <nav class="topnav" aria-label="Разделы">
+            <a href="#scenarios">Сценарии</a>
+            <a href="#catalog">Камеры</a>
+        </nav>
+    </div>
 </header>
 
 <main class="page">
-    <form id="filters" class="filters">
-        <label>
-            Тип
-            <select name="type">
-                <option value="">Любой</option>
-                <option value="mirrorless">Беззеркальная</option>
-                <option value="dslr">Зеркальная</option>
-                <option value="rangefinder">Дальномерная</option>
-                <option value="compact">Компакт</option>
-            </select>
-        </label>
-        <label>
-            Матрица
-            <select name="sensor">
-                <option value="">Любая</option>
-                <option value="medium_format">Средний формат</option>
-                <option value="full_frame">Полный кадр</option>
-                <option value="aps_c">APS-C</option>
-                <option value="aps_c_canon">APS-C (Canon)</option>
-                <option value="m43">Micro 4/3</option>
-                <option value="one_inch">1"</option>
-            </select>
-        </label>
-    </form>
+    <!-- Шаг 1: выбор сценария -->
+    <section id="scenarios" class="hero">
+        <div class="hero__text">
+            <p class="kicker">Шаг 1 — что снимаете?</p>
+            <h1 class="hero__title">Техника под съёмку, а не под характеристики</h1>
+            <p class="hero__lead">
+                Выберите сценарий — мы отберём камеры, которые с ним справляются,
+                и отсортируем их по соответствию.
+            </p>
+        </div>
 
-    <p id="status" class="status" role="status" aria-live="polite"></p>
-    <ul id="cameras" class="cards"></ul>
-    <button id="nextCamersBtn" class="load-more" type="button">Загрузить ещё камеры</button>
+        <!-- Карточки сценариев создаёт JS (разметка карточки — docs/frontend-markup.md) -->
+        <div id="use-cases" class="scenarios" role="group" aria-label="Сценарии съёмки"></div>
+    </section>
+
+    <!-- Каталог: фильтры слева, результаты справа -->
+    <section id="catalog" class="catalog">
+        <aside class="panel filters-panel">
+            <h2 class="panel__title">Фильтры</h2>
+
+            <form id="filters" class="filters">
+                <label class="field">
+                    <span class="field__label">Тип</span>
+                    <select name="type">
+                        <option value="">Любой</option>
+                        <option value="mirrorless">Беззеркальная</option>
+                        <option value="dslr">Зеркальная</option>
+                        <option value="rangefinder">Дальномерная</option>
+                        <option value="compact">Компакт</option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span class="field__label">Матрица</span>
+                    <select name="sensor">
+                        <option value="">Любая</option>
+                        <option value="medium_format">Средний формат</option>
+                        <option value="full_frame">Полный кадр</option>
+                        <option value="aps_c">APS-C</option>
+                        <option value="aps_c_canon">APS-C (Canon)</option>
+                        <option value="m43">Micro 4/3</option>
+                        <option value="one_inch">1"</option>
+                    </select>
+                </label>
+            </form>
+        </aside>
+
+        <div class="results">
+            <header class="results__header">
+                <h2 id="results-title" class="results__title">Все камеры</h2>
+                <p id="status" class="status" role="status" aria-live="polite"></p>
+            </header>
+
+            <!-- Карточки камер создаёт JS (разметка — docs/frontend-markup.md) -->
+            <ul id="cameras" class="cards"></ul>
+            <button id="nextCamersBtn" class="load-more" type="button">Загрузить ещё камеры</button>
+        </div>
+    </section>
 </main>
 </body>
 </html>

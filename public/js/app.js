@@ -1,4 +1,4 @@
-import { getCameras } from './api.js';
+import { getCameras, getUseCases } from './api.js';
 
 //Работа с DOM.
 //Формат данных и параметры API — docs/development.md.
@@ -8,8 +8,12 @@ const filters = document.getElementById('filters');
 const status = document.getElementById('status');
 const cameras = document.getElementById('cameras');
 const nextCamersBtn = document.getElementById('nextCamersBtn');
+const useCasesList = document.getElementById('use-cases'); 
+const resultsTitle = document.getElementById('results-title');
 
 const PAGE_SIZE = 10;
+let scenatioTap;
+let selectedUseCaseName;
 
 //Создание елемента
 
@@ -26,22 +30,23 @@ const createEl = (teg, className = '', text = '') => {
 //Рендер описания
 
 const renderSpecs = (camera) => {
-    const dl = createEl('dl');
+    const dl = createEl('dl', 'card__specs');
     const rows = [
-        ['Мегапиксели', camera.megapixels],
-        ['Байонет', camera.mount?.name],
-        ['Матрица', camera.sensor_format.name],
-        ['Вес', camera.weight_g != null ? `${camera.weight_g} г` : null],
-        ['Цена', camera.price_usd != null ? `$${camera.price_usd}` : null],
-        ['Год', camera.release_year]
+        ['Матрица', camera.megapixels != null ? `${camera.megapixels} Мп` : null],
+        ['Видео', camera.video_max_resolution != null
+            ? `${camera.video_max_resolution.toUpperCase()} ${camera.video_max_fps ?? ''}p`
+            : null],
+        ['Серия', camera.burst_fps != null ? `${camera.burst_fps} к/с` : null]
     ];
     for(const [key, value] of rows) {
         if (value == null) {
             continue;
         }
+        const item = createEl('div');
         const dt = createEl('dt','',key);
         const dd = createEl('dd','',value);
-        dl.append(dt, dd);
+        item.append(dt, dd);
+        dl.append(item);
     }
 
     return dl;
@@ -51,19 +56,52 @@ const renderSpecs = (camera) => {
 
 const renderCard = (camera) => {
     const li = createEl('li','card');
-    const h2 = createEl('h2','',camera.model);
-    const p = createEl('p','brand',camera.brand.name);
-    const dl = renderSpecs(camera);
-    li.append(h2, p, dl);
+
+    const media = createEl('div', 'card__media');
+    if (camera.match != null) {
+        media.append(createEl('span', 'card__badge', `${camera.match}% ${selectedUseCaseName}`));
+    }
+
+    const body = createEl('div', 'card__body');
+    const mount = camera.mount?.name ?? 'несъёмный объектив';
+    const meta = createEl('p', 'card__meta', `Камера · ${mount} · ${camera.sensor_format.name}`);
+    const title = createEl('h3', 'card__title', `${camera.brand.name} ${camera.model}`);
+
+    const footer = createEl('div', 'card__footer');
+    const price = createEl('span', 'card__price', camera.price_usd != null ? `$${camera.price_usd}` : '');
+    const year = createEl('span', 'card__year', camera.release_year ?? '');
+    footer.append(price, year);
+
+    body.append(meta, title, renderSpecs(camera), footer);
+    li.append(media, body);
 
     return li;
 };
+
+//Рендер кейса
+
+const renderUseCase = (useCase) => {
+    const btn = createEl('button', 'scenario');
+    btn.type = 'button';
+    btn.dataset.slug = useCase.slug;
+    btn.setAttribute('aria-pressed', 'false');
+
+    const icon = createEl('span', 'scenario__icon');
+    icon.setAttribute('aria-hidden', 'true');
+    const name = createEl('span', 'scenario__name', useCase.name);
+    const desc = createEl('span', 'scenario__desc', useCase.description ?? '');
+
+    btn.append(icon, name, desc);
+    return btn;
+};
+
 
 //Выгрузка камер
 
 const loadCameras = async (append = false) => {
     const params = Object.fromEntries(new FormData(filters));
     params.limit = PAGE_SIZE;
+    params.use_case = scenatioTap;
     if (append === true) params.offset = cameras.children.length; 
     status.classList.remove('error');
     status.textContent = 'Загрузка, подождите';
@@ -77,12 +115,29 @@ const loadCameras = async (append = false) => {
     }
     if (append !== true) cameras.replaceChildren();
     for (const dataCamera of responseCameras.data) {
-        cameras.append(renderCard(dataCamera));
+        const render = renderCard(dataCamera);
+
+        if (cameras.children.length === 0 && scenatioTap !== undefined) {
+        render.classList.add('card--top');
+        }
+
+        cameras.append(render);
     }
+ 
     status.textContent = `Показанно: ${cameras.children.length} из ${responseCameras.meta.total}`;
 
     nextCamersBtn.hidden = (cameras.children.length >= responseCameras.meta.total);
+
+    if (selectedUseCaseName !== undefined) resultsTitle.textContent = `${selectedUseCaseName} · камер: ${responseCameras.meta.total}`;
+    
 };
+
+const loadCases = async () => {
+    const useCases = await getUseCases();
+    for (const dataCase of useCases.data) {
+        useCasesList.append(renderUseCase(dataCase));
+    }
+}
 
 //Обработчик смены фильтра
 
@@ -96,5 +151,25 @@ nextCamersBtn.addEventListener("click", () => {
     loadCameras(true);
 });
 
+//Обработчки на useCasesList
+
+useCasesList.addEventListener("click", (event) => {
+    const card = event.target.closest('.scenario');
+    if (card !== null) {
+        scenatioTap = card.dataset.slug;
+        selectedUseCaseName = card.querySelector('.scenario__name').textContent;
+
+        const scenarioAll = useCasesList.querySelectorAll('.scenario')
+        for (const scenarioOne of scenarioAll) {
+            scenarioOne.setAttribute('aria-pressed', 'false');
+        }
+
+        card.setAttribute('aria-pressed', 'true');
+        loadCameras();
+    }
+    
+});
+
 loadCameras();
 
+loadCases();

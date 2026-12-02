@@ -26,14 +26,15 @@ src/Http/            Router, JsonResponse, HttpException (ошибки 4xx, ко
 src/Controller/      разбор и валидация параметров запроса → вызов репозитория → JsonResponse
 src/Repository/      весь SQL; NUMERIC из PDO приводить к float при выдаче
 src/Import/          SchemaValidator (JSON Schema) + CatalogImporter (смысловые проверки, upsert)
+src/Scoring/         CameraMatcher (процент соответствия сценарию) + MatchRecalculator (пишет в БД)
 config/bootstrap.php автозагрузка + .env; подключается вебом и всеми скриптами
 database/migrations/ NNN_name.sql, применяются по порядку имён скриптом scripts/migrate.php
 database/seeds/      тестовые данные в формате импорта
 data/schema/         catalog.schema.json (формат импорта) и example.json
 data/import/         JSON от ИИ для импорта
-scripts/             migrate.php, import.php
+scripts/             migrate.php, import.php, recalc-match.php
 tests/               PHPUnit
-docs/                development.md (запуск, API, команды), import-format.md, roadmap.md
+docs/                development.md (запуск, API, команды), frontend-markup.md (разметка для JS), import-format.md, roadmap.md
 ```
 
 ## Команды
@@ -44,6 +45,7 @@ composer migrate                        # применить новые мигр
 composer migrate -- --status
 composer seed                           # загрузить database/seeds/
 php scripts/import.php [--dry-run] [--force] <file|dir> ...
+php scripts/recalc-match.php            # после правки весов в CameraMatcher
 composer test
 PGPASSWORD=dev_password psql -h 127.0.0.1 -U camera_catalog camera_catalog   # консоль БД
 ```
@@ -51,7 +53,12 @@ PGPASSWORD=dev_password psql -h 127.0.0.1 -U camera_catalog camera_catalog   # �
 ## Модель данных (кратко)
 
 `brands`, `mounts`, `sensor_formats` (справочник с crop_factor), `cameras`, `lenses`, `use_cases`,
-`camera_use_cases` / `lens_use_cases` (оценка пригодности `score` 1–5).
+`camera_use_cases` / `lens_use_cases` (оценка ИИ `score` 1–5).
+
+- `camera_use_cases.match` (0–100) — расчётный процент соответствия: 60% оценки ИИ + 40% характеристик,
+  без оценки ИИ — только характеристики. Строка есть для каждой пары камера × сценарий (`score` может быть NULL).
+  Пересчёт: `MatchRecalculator` — автоматически в import.php (та же транзакция) и `scripts/recalc-match.php`.
+  «Подходит сценарию» = `match >= CameraMatcher::RELEVANT_MIN` (60).
 
 - Естественные ключи: brand/mount/use_case — `slug`; camera — `(brand_id, slug)`; lens — `(brand_id, mount_id, slug)`.
 - `body_type`: mirrorless | dslr | rangefinder | compact. У компакта `mount_id IS NULL` (CHECK). `system_type` байонета должен совпадать с `body_type` камеры (проверяет импорт).

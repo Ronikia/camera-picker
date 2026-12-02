@@ -23,19 +23,26 @@ if (PHP_SAPI === 'cli-server') {
 require __DIR__ . '/../config/bootstrap.php';
 
 use App\Controller\CameraController;
+use App\Controller\UseCaseController;
 use App\Database;
 use App\Http\HttpException;
 use App\Http\JsonResponse;
 use App\Http\Router;
 use App\Repository\CameraRepository;
+use App\Repository\UseCaseRepository;
 
 $debug = filter_var($_ENV['APP_DEBUG'] ?? false, FILTER_VALIDATE_BOOL);
 
 try {
     $router = new Router();
 
-    $router->get('/api/cameras', static fn (array $query): JsonResponse =>
-        (new CameraController(new CameraRepository(Database::connection())))->index($query));
+    $router->get('/api/cameras', static fn (array $query): JsonResponse => (new CameraController(
+        new CameraRepository(Database::connection()),
+        new UseCaseRepository(Database::connection()),
+    ))->index($query));
+
+    $router->get('/api/use-cases', static fn (): JsonResponse =>
+        (new UseCaseController(new UseCaseRepository(Database::connection())))->index());
 
     $response = $router->dispatch($_SERVER['REQUEST_METHOD'] ?? 'GET', $path, $_GET);
 } catch (HttpException $e) {

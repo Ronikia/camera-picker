@@ -17,6 +17,7 @@ require __DIR__ . '/../config/bootstrap.php';
 use App\Database;
 use App\Import\CatalogImporter;
 use App\Import\SchemaValidator;
+use App\Scoring\MatchRecalculator;
 
 $args = array_slice($argv, 1);
 $dryRun = in_array('--dry-run', $args, true);
@@ -47,6 +48,7 @@ foreach ($paths as $path) {
 $pdo = Database::connection();
 $schemaValidator = new SchemaValidator();
 $importer = new CatalogImporter($pdo);
+$recalculator = new MatchRecalculator($pdo);
 $failed = 0;
 
 foreach ($files as $file) {
@@ -80,6 +82,10 @@ foreach ($files as $file) {
     $pdo->beginTransaction();
     try {
         $stats = $importer->import($data, $force);
+        // Проценты соответствия зависят от характеристик и оценок ИИ — пересчитываем в той же транзакции
+        if (isset($data['cameras'])) {
+            $recalculator->recalculate();
+        }
         $dryRun ? $pdo->rollBack() : $pdo->commit();
     } catch (Throwable $e) {
         $pdo->rollBack();
