@@ -243,23 +243,82 @@ body {
     border-radius: var(--radius);
 }
 
+.panel__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
 .panel__title {
-    margin: 0 0 18px;
+    margin: 0;
     font-size: 1.15rem;
     font-weight: 700;
 }
 
+/* Кнопка, похожая на ссылку («Сбросить») */
+.link-btn {
+    padding: 0;
+    font: inherit;
+    font-size: 0.88rem;
+    color: var(--accent);
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+.link-btn:hover { text-decoration: underline; }
+.link-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+/* Чипы выбранных фильтров: <button class="chip" data-name="mount" data-value="sony-e">Sony E</button> */
+.chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 20px;
+}
+
+.chips:empty { display: none; }
+
+.chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    font: inherit;
+    font-size: 0.85rem;
+    color: var(--on-dark);
+    background: var(--dark);
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.chip::after {
+    content: "×";               /* крестик рисует CSS — в разметке только текст */
+    font-size: 1rem;
+    line-height: 1;
+    opacity: 0.7;
+}
+
+.chip:hover::after { opacity: 1; }
+.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 .filters {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 24px;
 }
 
-.field {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+.filter-group {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
 }
+
+.filter-group legend { padding: 0; margin-bottom: 10px; }
 
 .field__label {
     color: var(--muted);
@@ -269,16 +328,148 @@ body {
     text-transform: uppercase;
 }
 
-.field select {
-    width: 100%;
-    padding: 9px 10px;
-    font: inherit;
+/* Список байонетов: <label class="check"><input type="checkbox" name="mount" value="sony-e">
+   <span class="check__name">Sony E</span><span class="check__count">21</span></label> */
+.check-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.check {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 0;
     font-size: 0.95rem;
-    color: var(--text);
-    background: var(--surface-2);
+    cursor: pointer;
+}
+
+.check input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+.check__count {
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+/* Счётчик 0 — пункт приглушён, но остаётся (галочки не прыгают) */
+.check--empty { opacity: 0.45; }
+
+/* Кнопки-флажки: <label class="pill"><input type="checkbox" ...><span>Полный кадр</span></label> */
+.pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.pill { cursor: pointer; }
+
+.pill input {
+    /* Сам флажок скрыт визуально, но доступен клавиатуре и скринридерам */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+}
+
+.pill span {
+    display: inline-block;
+    padding: 7px 12px;
+    font-size: 0.88rem;
+    background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
+    transition: background-color 0.15s, border-color 0.15s, color 0.15s;
 }
+
+.pill:hover span { border-color: var(--text); }
+
+.pill input:checked + span {
+    color: var(--accent);
+    font-weight: 600;
+    background: var(--accent-soft);
+    border-color: var(--accent);
+}
+
+.pill input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Слайдер «от – до»: два input[type=range] друг на друге.
+   Закрашенный участок между ползунками — CSS-переменные --from и --to (проценты),
+   их выставляет JS: range.style.setProperty('--from', '20%'). Без них закрашена вся шкала. */
+/* Подпись — обычной строкой над слайдером: абсолютное позиционирование внутри fieldset
+   считается от места под legend и наезжает на полосу */
+.range-label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.range {
+    --from: 0%;
+    --to: 100%;
+    position: relative;
+    height: 24px;
+}
+
+.range::before,
+.range::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    height: 3px;
+    border-radius: 2px;
+    transform: translateY(-50%);
+}
+
+.range::before { left: 0; right: 0; background: var(--border); }
+.range::after { left: var(--from); right: calc(100% - var(--to)); background: var(--accent); }
+
+.range input {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    margin: 0;
+    background: none;
+    pointer-events: none;           /* клики проходят сквозь полосу… */
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.range input::-webkit-slider-runnable-track { background: none; }
+.range input::-moz-range-track { background: none; }
+
+.range input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 18px;
+    height: 18px;
+    background: var(--surface);
+    border: 3px solid var(--accent);
+    border-radius: 50%;
+    cursor: grab;
+    pointer-events: auto;           /* …а ползунки ловят мышь */
+}
+
+.range input::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    background: var(--surface);
+    border: 3px solid var(--accent);
+    border-radius: 50%;
+    cursor: grab;
+    pointer-events: auto;
+}
+
+.range input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--accent); outline-offset: 2px; }
+.range input:focus-visible::-moz-range-thumb { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .results__header { margin-bottom: 16px; }
 

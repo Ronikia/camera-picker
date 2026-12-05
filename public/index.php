@@ -41,6 +41,11 @@ try {
         new UseCaseRepository(Database::connection()),
     ))->index($query));
 
+    $router->get('/api/cameras/facets', static fn (array $query): JsonResponse => (new CameraController(
+        new CameraRepository(Database::connection()),
+        new UseCaseRepository(Database::connection()),
+    ))->facets($query));
+
     $router->get('/api/use-cases', static fn (): JsonResponse =>
         (new UseCaseController(new UseCaseRepository(Database::connection())))->index());
 

@@ -7,68 +7,56 @@ namespace App\Repository;
 use App\Scoring\CameraMatcher;
 use PDO;
 
+/**
+ * Фильтры (значения уже провалидированы контроллером):
+ *   brand?: string, use_case?: string,
+ *   mounts?: list<string>, sensors?: list<string>, types?: list<string>  — несколько значений = ИЛИ,
+ *   price_min?: int, price_max?: int  — камеры без цены при заданном бюджете не попадают.
+ * Разные фильтры объединяются через И.
+ *
+ * @phpstan-type Filters array{brand?: string, use_case?: string, mounts?: list<string>, sensors?: list<string>,
+ *                             types?: list<string>, price_min?: int, price_max?: int}
+ */
 final class CameraRepository
 {
     /** NUMERIC приходит из PDO строкой — приводим к числу для JSON */
     private const FLOAT_COLUMNS = ['megapixels', 'ibis_stops', 'burst_fps'];
+
+    /** Группы матриц для фильтра и счётчиков: APS-C Canon (кроп 1.6) показываем вместе с APS-C */
+    public const SENSOR_GROUPS = [
+        'medium_format' => ['medium_format'],
+        'full_frame'    => ['full_frame'],
+        'aps_c'         => ['aps_c', 'aps_c_canon'],
+        'm43'           => ['m43'],
+        'one_inch'      => ['one_inch'],
+    ];
+
+    public const BODY_TYPE_NAMES = [
+        'mirrorless'  => 'Беззеркальная',
+        'dslr'        => 'Зеркальная',
+        'rangefinder' => 'Дальномерная',
+        'compact'     => 'Компакт',
+    ];
 
     public function __construct(private readonly PDO $pdo)
     {
     }
 
     /**
-     * @param array{brand?: string, mount?: string, body_type?: string, sensor_format?: string, use_case?: string} $filters
-     *        значения уже провалидированы контроллером.
-     *        use_case: только камеры с match >= RELEVANT_MIN, сортировка по убыванию соответствия
+     * @param Filters $filters
      * @return array{items: list<array<string, mixed>>, total: int}
      */
     public function search(array $filters, int $limit, int $offset): array
     {
-        $where = [];
-        $params = [];
+        [$from, $params] = $this->filteredFrom($filters);
 
-        if (isset($filters['brand'])) {
-            $where[] = 'b.slug = :brand';
-            $params['brand'] = $filters['brand'];
-        }
-        if (isset($filters['mount'])) {
-            $where[] = 'm.slug = :mount';
-            $params['mount'] = $filters['mount'];
-        }
-        if (isset($filters['body_type'])) {
-            $where[] = 'c.body_type = :body_type';
-            $params['body_type'] = $filters['body_type'];
-        }
-        if (isset($filters['sensor_format'])) {
-            $where[] = 'c.sensor_format = :sensor_format';
-            $params['sensor_format'] = $filters['sensor_format'];
-        }
-
-        $join = '';
-        $match = 'NULL';
-        $order = 'b.name, c.model, c.id';
-        if (isset($filters['use_case'])) {
-            // Соответствие сценарию: процент из camera_use_cases, только подходящие камеры
-            $join = ' JOIN camera_use_cases cu ON cu.camera_id = c.id
-                      JOIN use_cases u ON u.id = cu.use_case_id AND u.slug = :use_case';
-            $where[] = 'cu.match >= :min_match';
-            $params['use_case'] = $filters['use_case'];
-            $params['min_match'] = CameraMatcher::RELEVANT_MIN;
-            $match = 'cu.match';
-            $order = 'cu.match DESC, b.name, c.model, c.id';
-        }
-
-        $from = 'FROM cameras c
-                 JOIN brands b ON b.id = c.brand_id
-                 LEFT JOIN mounts m ON m.id = c.mount_id
-                 JOIN sensor_formats sf ON sf.code = c.sensor_format'
-              . $join
-              . ($where === [] ? '' : ' WHERE ' . implode(' AND ', $where));
+        $match = isset($filters['use_case']) ? 'cu.match' : 'NULL';
+        $order = isset($filters['use_case'])
+            ? 'cu.match DESC, b.name, c.model, c.id'
+            : 'b.name, c.model, c.id';
 
         $count = $this->pdo->prepare("SELECT count(*) {$from}");
-        foreach ($params as $name => $value) {
-            $count->bindValue(":{$name}", $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
-        }
+        $this->bindAll($count, $params);
         $count->execute();
         $total = (int) $count->fetchColumn();
 
@@ -84,9 +72,7 @@ final class CameraRepository
              ORDER BY {$order}
              LIMIT :limit OFFSET :offset"
         );
-        foreach ($params as $name => $value) {
-            $stmt->bindValue(":{$name}", $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
-        }
+        $this->bindAll($stmt, $params);
         $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
         $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
         $stmt->execute();
@@ -94,6 +80,204 @@ final class CameraRepository
         $items = array_map($this->mapRow(...), $stmt->fetchAll());
 
         return ['items' => $items, 'total' => $total];
+    }
+
+    /**
+     * Счётчики для панели фильтров. Каждая группа считается с учётом всех ОСТАЛЬНЫХ фильтров,
+     * но без своего: число у байонета показывает, сколько камер будет, если отметить и его.
+     *
+     * @param Filters $filters
+     * @return array{
+     *     mounts: list<array{slug: string, name: string, count: int}>,
+     *     sensors: list<array{code: string, name: string, count: int}>,
+     *     types: list<array{code: string, name: string, count: int}>,
+     *     price: array{min: ?int, max: ?int}
+     * }
+     */
+    public function facets(array $filters): array
+    {
+        return [
+            'mounts'  => $this->mountFacet($filters),
+            'sensors' => $this->sensorFacet($filters),
+            'types'   => $this->typeFacet($filters),
+            'price'   => $this->priceRange($filters),
+        ];
+    }
+
+    /**
+     * @param Filters $filters
+     * @return list<array{slug: string, name: string, count: int}>
+     */
+    private function mountFacet(array $filters): array
+    {
+        [$from, $params] = $this->filteredFrom($filters, exclude: 'mounts');
+
+        // Байонеты, у которых вообще есть камеры; порядок постоянный (по общему числу камер),
+        // чтобы галочки не прыгали при смене фильтров
+        $stmt = $this->pdo->prepare(
+            "WITH filtered AS (SELECT c.id, c.mount_id {$from})
+             SELECT m.slug, m.name, count(f.id) AS count
+               FROM mounts m
+               JOIN (SELECT mount_id, count(*) AS total FROM cameras WHERE mount_id IS NOT NULL GROUP BY mount_id) t
+                 ON t.mount_id = m.id
+               LEFT JOIN filtered f ON f.mount_id = m.id
+              GROUP BY m.id, t.total
+              ORDER BY t.total DESC, m.name"
+        );
+        $this->bindAll($stmt, $params);
+        $stmt->execute();
+
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * @param Filters $filters
+     * @return list<array{code: string, name: string, count: int}>
+     */
+    private function sensorFacet(array $filters): array
+    {
+        [$from, $params] = $this->filteredFrom($filters, exclude: 'sensors');
+
+        $stmt = $this->pdo->prepare("SELECT c.sensor_format, count(*) {$from} GROUP BY c.sensor_format");
+        $this->bindAll($stmt, $params);
+        $stmt->execute();
+        $counts = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+
+        $names = $this->pdo->query('SELECT code, name FROM sensor_formats')->fetchAll(PDO::FETCH_KEY_PAIR);
+
+        $result = [];
+        foreach (self::SENSOR_GROUPS as $group => $codes) {
+            $count = 0;
+            foreach ($codes as $code) {
+                $count += (int) ($counts[$code] ?? 0);
+            }
+            $result[] = ['code' => $group, 'name' => $names[$group], 'count' => $count];
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param Filters $filters
+     * @return list<array{code: string, name: string, count: int}>
+     */
+    private function typeFacet(array $filters): array
+    {
+        [$from, $params] = $this->filteredFrom($filters, exclude: 'types');
+
+        $stmt = $this->pdo->prepare("SELECT c.body_type, count(*) {$from} GROUP BY c.body_type");
+        $this->bindAll($stmt, $params);
+        $stmt->execute();
+        $counts = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+
+        $result = [];
+        foreach (self::BODY_TYPE_NAMES as $code => $name) {
+            $result[] = ['code' => $code, 'name' => $name, 'count' => (int) ($counts[$code] ?? 0)];
+        }
+
+        return $result;
+    }
+
+    /**
+     * Границы бюджета для слайдера — по камерам, подходящим под остальные фильтры.
+     *
+     * @param Filters $filters
+     * @return array{min: ?int, max: ?int}
+     */
+    private function priceRange(array $filters): array
+    {
+        [$from, $params] = $this->filteredFrom($filters, exclude: 'price');
+
+        $stmt = $this->pdo->prepare("SELECT min(c.price_usd), max(c.price_usd) {$from}");
+        $this->bindAll($stmt, $params);
+        $stmt->execute();
+        [$min, $max] = $stmt->fetch(PDO::FETCH_NUM);
+
+        return [
+            'min' => $min === null ? null : (int) $min,
+            'max' => $max === null ? null : (int) $max,
+        ];
+    }
+
+    /**
+     * FROM + JOIN + WHERE для выбранных фильтров.
+     * $exclude — группа фильтров, которую не применять (mounts | sensors | types | price), для счётчиков.
+     *
+     * @param Filters $filters
+     * @return array{0: string, 1: array<string, int|string>}
+     */
+    private function filteredFrom(array $filters, ?string $exclude = null): array
+    {
+        $join = '';
+        $where = [];
+        $params = [];
+
+        if (isset($filters['brand'])) {
+            $where[] = 'b.slug = :brand';
+            $params['brand'] = $filters['brand'];
+        }
+        if ($exclude !== 'mounts' && !empty($filters['mounts'])) {
+            $where[] = 'm.slug IN (' . $this->placeholders('mount', $filters['mounts'], $params) . ')';
+        }
+        if ($exclude !== 'types' && !empty($filters['types'])) {
+            $where[] = 'c.body_type IN (' . $this->placeholders('type', $filters['types'], $params) . ')';
+        }
+        if ($exclude !== 'sensors' && !empty($filters['sensors'])) {
+            $codes = array_merge(...array_map(static fn (string $g): array => self::SENSOR_GROUPS[$g], $filters['sensors']));
+            $where[] = 'c.sensor_format IN (' . $this->placeholders('sensor', $codes, $params) . ')';
+        }
+        if ($exclude !== 'price' && isset($filters['price_min'])) {
+            $where[] = 'c.price_usd >= :price_min';
+            $params['price_min'] = $filters['price_min'];
+        }
+        if ($exclude !== 'price' && isset($filters['price_max'])) {
+            $where[] = 'c.price_usd <= :price_max';
+            $params['price_max'] = $filters['price_max'];
+        }
+        if (isset($filters['use_case'])) {
+            // Соответствие сценарию: процент из camera_use_cases, только подходящие камеры
+            $join = ' JOIN camera_use_cases cu ON cu.camera_id = c.id
+                      JOIN use_cases u ON u.id = cu.use_case_id AND u.slug = :use_case';
+            $where[] = 'cu.match >= :min_match';
+            $params['use_case'] = $filters['use_case'];
+            $params['min_match'] = CameraMatcher::RELEVANT_MIN;
+        }
+
+        $from = 'FROM cameras c
+                 JOIN brands b ON b.id = c.brand_id
+                 LEFT JOIN mounts m ON m.id = c.mount_id
+                 JOIN sensor_formats sf ON sf.code = c.sensor_format'
+              . $join
+              . ($where === [] ? '' : ' WHERE ' . implode(' AND ', $where));
+
+        return [$from, $params];
+    }
+
+    /**
+     * Плейсхолдеры для IN (...): :mount0, :mount1, ... — значения добавляются в $params.
+     *
+     * @param list<string> $values
+     * @param array<string, int|string> $params
+     */
+    private function placeholders(string $prefix, array $values, array &$params): string
+    {
+        $names = [];
+        foreach (array_values($values) as $i => $value) {
+            $params["{$prefix}{$i}"] = $value;
+            $names[] = ":{$prefix}{$i}";
+        }
+
+        return implode(', ', $names);
+    }
+
+    /**
+     * @param array<string, int|string> $params
+     */
+    private function bindAll(\PDOStatement $stmt, array $params): void
+    {
+        foreach ($params as $name => $value) {
+            $stmt->bindValue(":{$name}", $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
     }
 
     /**

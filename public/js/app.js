@@ -1,4 +1,4 @@
-import { getCameras, getUseCases } from './api.js';
+import { getCameras, getUseCases, getCameraFacets } from './api.js';
 
 //Работа с DOM.
 //Формат данных и параметры API — docs/development.md.
@@ -10,10 +10,19 @@ const cameras = document.getElementById('cameras');
 const nextCamersBtn = document.getElementById('nextCamersBtn');
 const useCasesList = document.getElementById('use-cases'); 
 const resultsTitle = document.getElementById('results-title');
+const mountOptions = document.getElementById('mount-options');
+const priceLabel = document.getElementById('price-label');
+const priceRange = document.getElementById('price-range');
+const priceMin = document.getElementById('price-min');
+const priceMax = document.getElementById('price-max');
+const activeFilters = document.getElementById('active-filters');
+const filtersReset = document.getElementById('filters-reset');
+
 
 const PAGE_SIZE = 10;
 let scenatioTap;
 let selectedUseCaseName;
+let priceReady = false; // границы бюджета выставлены (только при первой загрузке)
 
 //Создание елемента
 
@@ -95,14 +104,36 @@ const renderUseCase = (useCase) => {
     return btn;
 };
 
+//Рендер байонета (галочка со счётчиком)
+
+const renderMount = (mount, selected) => {
+    const label = createEl('label', 'check');
+    if (mount.count === 0) {
+        label.classList.add('check--empty');
+    }
+
+    const input = createEl('input');
+    input.type = 'checkbox';
+    input.name = 'mount';
+    input.value = mount.slug;
+    input.checked = selected.includes(mount.slug);
+
+    const name = createEl('span', 'check__name', mount.name);
+    const count = createEl('span', 'check__count', mount.count);
+
+    label.append(input, name, count);
+    return label;
+};
+
 
 //Выгрузка камер
 
 const loadCameras = async (append = false) => {
-    const params = Object.fromEntries(new FormData(filters));
+    const params = getFilters();
+
+    if (append !== true) renderChips(params); // при «Загрузить ещё» фильтры не менялись
     params.limit = PAGE_SIZE;
-    params.use_case = scenatioTap;
-    if (append === true) params.offset = cameras.children.length; 
+    if (append === true) params.offset = cameras.children.length;
     status.classList.remove('error');
     status.textContent = 'Загрузка, подождите';
     let responseCameras;
@@ -139,10 +170,23 @@ const loadCases = async () => {
     }
 }
 
+//Выгрузка байонетов
+
+const loadMounts = async () => {
+    const params = getFilters();
+    const facets = await getCameraFacets(params);
+    if (priceReady === false) initPrice(facets.data.price);
+    mountOptions.replaceChildren();
+    for (const mount of facets.data.mounts) {
+        mountOptions.append(renderMount(mount, params.mount));
+    }
+};
+
 //Обработчик смены фильтра
 
 filters.addEventListener("change", () => {
     loadCameras();
+    loadMounts();
 });
 
 //Обработчик нажатии на кнопку nextCamersBtn для загрузки новых камер
@@ -166,10 +210,163 @@ useCasesList.addEventListener("click", (event) => {
 
         card.setAttribute('aria-pressed', 'true');
         loadCameras();
+        loadMounts();
     }
     
 });
 
+const getFilters = () => {
+    const formData = new FormData(filters);
+    const params = Object.fromEntries(formData);
+    params.sensor = formData.getAll('sensor');
+    params.type = formData.getAll('type');
+    params.mount = formData.getAll('mount');
+    params.use_case = scenatioTap;
+
+    //Бюджет
+    if (priceReady === true) {
+        if (Number(priceMin.value) > Number(priceMin.min)) params.price_min = priceMin.value;
+        if (Number(priceMax.value) < Number(priceMax.max)) params.price_max = priceMax.value;
+    }
+
+    return params;
+};
+
+//Бюджет подпись и закраска между ползунками
+
+const updatePrice = () => {
+    const min = Number(priceMin.min);
+    const max = Number(priceMin.max);
+    const from = Number(priceMin.value);
+    const to = Number(priceMax.value);
+
+    priceLabel.textContent = `$${from} – $${to}`;
+
+    //Положение в диапазоне min-max в процентах
+    priceRange.style.setProperty('--from', `${(from - min) / (max - min) * 100}%`);
+    priceRange.style.setProperty('--to', `${(to - min) / (max - min) * 100}%`);
+};
+
+//Бюджет
+
+const initPrice = (price) => {
+    if (price.min == null || price.max == null) return;
+
+    //Округляем до шага 100
+    const min = Math.floor(price.min / 100) * 100;
+    const max = Math.ceil(price.max / 100) * 100;
+
+    for (const input of [priceMin, priceMax]) {
+        input.min = min;
+        input.max = max;
+    }
+    priceMin.value = min;
+    priceMax.value = max;
+
+    priceReady = true;
+    updatePrice();
+};
+
+//Обработчик движения ползунков
+
+priceRange.addEventListener('input', (event) => {
+    const from = Number(priceMin.value);
+    const to = Number(priceMax.value);
+
+    if (from > to) {
+        //От - до
+        if (event.target === priceMin) {
+            priceMin.value = to;
+        } else {
+            priceMax.value = from;
+        }
+    }
+
+    updatePrice();
+});
+
+//Сброс бюджета (Ползунки)
+
+const resetPrice = () => {
+    if (priceReady === false) return;
+    priceMin.value = priceMin.min;
+    priceMax.value = priceMax.max;
+    updatePrice();
+};
+
+//Сброс сценария
+
+const resetScenario = () => {
+    scenatioTap = undefined;
+    selectedUseCaseName = undefined;
+    for (const scenarioOne of useCasesList.querySelectorAll('.scenario')) {
+        scenarioOne.setAttribute('aria-pressed', 'false');
+    }
+    resultsTitle.textContent = 'Все камеры';
+};
+
+//Чипы выбранных фильтров
+
+const createChip = (name, value, text) => {
+    const chip = createEl('button', 'chip', text);
+    chip.type = 'button';
+    chip.dataset.name = name;
+    chip.dataset.value = value;
+    return chip;
+};
+
+const renderChips = (params) => {
+    activeFilters.replaceChildren();
+
+    if (scenatioTap !== undefined) {
+        activeFilters.append(createChip('use_case', scenatioTap, selectedUseCaseName));
+    }
+
+    //Отмеченные флажки
+    for (const input of filters.querySelectorAll('input[type="checkbox"]:checked')) {
+        activeFilters.append(createChip(input.name, input.value, input.nextElementSibling.textContent));
+    }
+
+    if (params.price_min !== undefined || params.price_max !== undefined) {
+        activeFilters.append(createChip('price', '', priceLabel.textContent));
+    }
+};
+
+//Клик по чипу
+
+activeFilters.addEventListener('click', (event) => {
+    const chip = event.target.closest('.chip');
+    if (chip === null) return;
+
+    const { name, value } = chip.dataset;
+    if (name === 'price') {
+        resetPrice();
+    } else if (name === 'use_case') {
+        resetScenario();
+    } else {
+        //Поиск флажока
+        for (const input of filters.elements) {
+            if (input.name === name && input.value === value) input.checked = false;
+        }
+    }
+
+    loadCameras();
+    loadMounts();
+});
+
+//Кнопка Сбросить
+
+filtersReset.addEventListener('click', () => {
+    filters.reset(); //снимает галочки
+    resetPrice();
+    resetScenario();
+    loadCameras();
+    loadMounts();
+});
+
+
 loadCameras();
 
 loadCases();
+
+loadMounts();

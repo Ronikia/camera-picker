@@ -52,9 +52,10 @@ curl 'http://localhost:8000/api/cameras?type=mirrorless&sensor=full_frame'
 |---|---|---|
 | `use_case` | `portrait` | только камеры, подходящие сценарию (≥ 60%), по убыванию соответствия |
 | `brand` | `sony` | слаг бренда |
-| `mount` | `sony-e` | слаг байонета |
-| `type` | `mirrorless` | `mirrorless` \| `dslr` \| `rangefinder` \| `compact` |
-| `sensor` | `full_frame` | `medium_format` \| `full_frame` \| `aps_c` \| `aps_c_canon` \| `m43` \| `one_inch` |
+| `mount` | `sony-e,canon-rf` | слаги байонетов через запятую (любой из) |
+| `type` | `mirrorless,dslr` | `mirrorless` \| `dslr` \| `rangefinder` \| `compact`, через запятую |
+| `sensor` | `full_frame,aps_c` | `medium_format` \| `full_frame` \| `aps_c` (вместе с APS-C Canon) \| `m43` \| `one_inch`, через запятую |
+| `price_min`, `price_max` | `800`, `2500` | бюджет в USD; камеры без цены при заданном бюджете не показываются |
 | `limit`, `offset` | `20`, `40` | пагинация, `limit` ≤ 100 |
 
 Ответ имеет вид `{ "data": [...], "meta": { "total", "limit", "offset" } }`, ошибка возвращается как `{ "error": { "status", "message" } }`.
@@ -62,7 +63,24 @@ curl 'http://localhost:8000/api/cameras?type=mirrorless&sensor=full_frame'
 У каждой камеры есть поле `match` — процент соответствия сценарию (0–100), или `null`, если `use_case` не задан.
 Как он считается: `src/Scoring/CameraMatcher.php` (веса по сценариям в константе `WEIGHTS`).
 
-Разметка для карточек, которые создаёт JS, описана в [frontend-markup.md](frontend-markup.md).
+### `GET /api/cameras/facets`
+
+Счётчики для панели фильтров. Принимает те же параметры фильтров, что `/api/cameras`:
+
+```json
+{ "data": {
+    "mounts":  [ { "slug": "sony-e", "name": "Sony E", "count": 21 } ],
+    "sensors": [ { "code": "full_frame", "name": "Полный кадр", "count": 50 } ],
+    "types":   [ { "code": "mirrorless", "name": "Беззеркальная", "count": 91 } ],
+    "price":   { "min": 449, "max": 8995 }
+} }
+```
+
+Счётчик каждой группы учитывает все **остальные** фильтры, кроме своей группы: число у байонета
+показывает, сколько камер будет, если отметить и его. В `mounts` перечислены все байонеты, у которых есть камеры,
+даже если сейчас у них 0. Порядок постоянный. `price` — диапазон цен без учёта бюджета, для границ слайдера.
+
+Разметка для элементов, которые создаёт JS, описана в [frontend-markup.md](frontend-markup.md).
 
 ## Импорт данных
 

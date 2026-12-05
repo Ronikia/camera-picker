@@ -40,31 +40,51 @@
     <!-- Каталог: фильтры слева, результаты справа -->
     <section id="catalog" class="catalog">
         <aside class="panel filters-panel">
-            <h2 class="panel__title">Фильтры</h2>
+            <div class="panel__head">
+                <h2 class="panel__title">Фильтры</h2>
+                <button id="filters-reset" class="link-btn" type="button">Сбросить</button>
+            </div>
+
+            <!-- Чипы выбранных фильтров создаёт JS (разметка — docs/frontend-markup.md) -->
+            <div id="active-filters" class="chips"></div>
 
             <form id="filters" class="filters">
-                <label class="field">
-                    <span class="field__label">Тип</span>
-                    <select name="type">
-                        <option value="">Любой</option>
-                        <option value="mirrorless">Беззеркальная</option>
-                        <option value="dslr">Зеркальная</option>
-                        <option value="rangefinder">Дальномерная</option>
-                        <option value="compact">Компакт</option>
-                    </select>
-                </label>
-                <label class="field">
-                    <span class="field__label">Матрица</span>
-                    <select name="sensor">
-                        <option value="">Любая</option>
-                        <option value="medium_format">Средний формат</option>
-                        <option value="full_frame">Полный кадр</option>
-                        <option value="aps_c">APS-C</option>
-                        <option value="aps_c_canon">APS-C (Canon)</option>
-                        <option value="m43">Micro 4/3</option>
-                        <option value="one_inch">1"</option>
-                    </select>
-                </label>
+                <fieldset class="filter-group">
+                    <legend class="field__label">Байонет</legend>
+                    <!-- Пункты с галочками и счётчиками создаёт JS из /api/cameras/facets -->
+                    <div id="mount-options" class="check-list"></div>
+                </fieldset>
+
+                <fieldset class="filter-group">
+                    <legend class="field__label">Сенсор</legend>
+                    <div class="pills">
+                        <label class="pill"><input type="checkbox" name="sensor" value="full_frame"><span>Полный кадр</span></label>
+                        <label class="pill"><input type="checkbox" name="sensor" value="aps_c"><span>APS-C</span></label>
+                        <label class="pill"><input type="checkbox" name="sensor" value="m43"><span>MFT</span></label>
+                        <label class="pill"><input type="checkbox" name="sensor" value="one_inch"><span>1"</span></label>
+                        <label class="pill"><input type="checkbox" name="sensor" value="medium_format"><span>Средний формат</span></label>
+                    </div>
+                </fieldset>
+
+                <fieldset class="filter-group">
+                    <legend class="field__label">Тип</legend>
+                    <div class="pills">
+                        <label class="pill"><input type="checkbox" name="type" value="mirrorless"><span>Беззеркальная</span></label>
+                        <label class="pill"><input type="checkbox" name="type" value="dslr"><span>Зеркальная</span></label>
+                        <label class="pill"><input type="checkbox" name="type" value="rangefinder"><span>Дальномерная</span></label>
+                        <label class="pill"><input type="checkbox" name="type" value="compact"><span>Компакт</span></label>
+                    </div>
+                </fieldset>
+
+                <fieldset class="filter-group filter-group--range">
+                    <legend class="field__label">Бюджет</legend>
+                    <output id="price-label" class="range-label"></output>
+                    <!-- У ползунков нет name: в запрос их добавляет JS, и только если диапазон сужен -->
+                    <div id="price-range" class="range">
+                        <input id="price-min" type="range" step="100" aria-label="Бюджет от, $">
+                        <input id="price-max" type="range" step="100" aria-label="Бюджет до, $">
+                    </div>
+                </fieldset>
             </form>
         </aside>
 

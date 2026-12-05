@@ -15,7 +15,9 @@ export function getUseCases(signal) {
 /**
  * Список камер.
  *
- * @param {Object} [filters] { use_case, brand, mount, type, sensor, limit, offset } — пустые значения пропускаются
+ * @param {Object} [filters] { use_case, brand, mount, type, sensor, price_min, price_max, limit, offset }
+ *        mount, type, sensor — строка или массив строк (несколько значений = ИЛИ): { mount: ['sony-e', 'canon-rf'] }
+ *        пустые значения и пустые массивы пропускаются
  * @param {AbortSignal} [signal] чтобы отменить запрос (AbortController)
  * @returns {Promise<{data: Array<Object>, meta: {total: number, limit: number, offset: number}}>}
  *          у камеры есть match — процент соответствия сценарию (null, если use_case не задан)
@@ -26,13 +28,33 @@ export function getCameras(filters = {}, signal) {
 }
 
 /**
+ * Счётчики для панели фильтров — принимает те же фильтры, что getCameras (limit/offset не нужны).
+ * Счётчик каждой группы учитывает все остальные фильтры, кроме своей группы.
+ *
+ * @param {Object} [filters]
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{data: {
+ *     mounts:  Array<{slug: string, name: string, count: number}>,
+ *     sensors: Array<{code: string, name: string, count: number}>,
+ *     types:   Array<{code: string, name: string, count: number}>,
+ *     price:   {min: ?number, max: ?number}
+ * }}>}
+ */
+export function getCameraFacets(filters = {}, signal) {
+    const { limit, offset, ...rest } = filters; // пагинация счётчикам не нужна
+    return request('/api/cameras/facets', rest, signal);
+}
+
+/**
  * GET-запрос к API: параметры → query string, ответ → JSON, ошибка API → Error.
  */
 async function request(path, params, signal) {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params)) {
-        if (value !== '' && value !== null && value !== undefined) {
-            query.set(key, value);
+        // Массив → "a,b,c" (так API принимает несколько значений)
+        const normalized = Array.isArray(value) ? value.filter((v) => v !== '').join(',') : value;
+        if (normalized !== '' && normalized !== null && normalized !== undefined) {
+            query.set(key, normalized);
         }
     }
 
