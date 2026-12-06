@@ -83,11 +83,12 @@ chmod 700 /home/deploy/.ssh && chmod 600 /home/deploy/.ssh/authorized_keys
 Только если вход работает — запрещаем пароли и вход под root:
 
 ```bash
-cat > /etc/ssh/sshd_config.d/hardening.conf <<'EOF'
+cat > /etc/ssh/sshd_config.d/00-hardening.conf <<'EOF'
 PasswordAuthentication no
 PermitRootLogin no
 EOF
-systemctl reload ssh
+sshd -t && systemctl restart ssh
+sshd -T | grep -E "^(permitrootlogin|passwordauthentication) "   # оба no
 ```
 
 Файрвол — открыты только SSH, 80 и 443:
