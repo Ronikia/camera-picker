@@ -34,7 +34,9 @@ data/schema/         catalog.schema.json (формат импорта) и exampl
 data/import/         JSON от ИИ для импорта
 scripts/             migrate.php, import.php, recalc-match.php
 tests/               PHPUnit
-docs/                development.md (запуск, API, команды), frontend-markup.md (разметка для JS), import-format.md, roadmap.md
+deploy/              конфиг nginx (за Cloudflare), deploy.sh (обновление на сервере), backup.sh (pg_dump)
+docs/                development.md (запуск, API, команды), frontend-markup.md (разметка для JS), import-format.md,
+                     deploy.md (выкладка на VPS: Ubuntu 24.04, PHP 8.3, без UDP), roadmap.md
 ```
 
 ## Команды

@@ -9,5 +9,6 @@
 
 - [docs/development.md](docs/development.md) — локальный запуск, API, импорт, команды
 - [docs/import-format.md](docs/import-format.md) — формат JSON для импорта данных
+- [docs/deploy.md](docs/deploy.md) — выкладка на сервер (VPS + Cloudflare)
 - [docs/roadmap.md](docs/roadmap.md) — планы
 - [CLAUDE.md](CLAUDE.md) — структура проекта и правила разработки
