@@ -48,8 +48,10 @@ export function getCameraFacets(filters = {}, signal) {
 /**
  * Список объективов.
  *
- * @param {Object} [filters] { use_case, brand, mount, kind, price_min, price_max, limit, offset }
+ * @param {Object} [filters] { use_case, brand, mount, kind, camera, price_min, price_max, limit, offset }
  *        mount, kind — строка или массив строк; kind: 'prime' (фикс) | 'zoom'
+ *        camera — 'бренд:slug' камеры ('sony:a7-iv'): только совместимые объективы,
+ *        у каждого поле compatibility, а в meta.camera — сама камера
  * @param {AbortSignal} [signal]
  * @returns {Promise<{data: Array<Object>, meta: {total: number, limit: number, offset: number}}>}
  *          у объектива есть match (null без use_case), kind, focal_equiv_min_mm / focal_equiv_max_mm

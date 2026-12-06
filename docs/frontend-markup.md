@@ -194,3 +194,60 @@
 - `card--top` и бейдж — как у камер.
 
 Кнопка «Показать ещё» (`#nextCamersBtn`) общая для обоих режимов.
+
+## Совместимость (этап 4)
+
+Сценарий: на карточке камеры кнопка «Объективы к камере» → каталог переключается на объективы,
+в списке только те, что подходят к этой камере, сверху плашка «Подбор для: Sony Alpha 7 IV ×».
+
+### Кнопка на карточке камеры
+
+Последним элементом в `card__body`, после `card__footer`:
+
+```html
+<button type="button" class="card__action" data-camera="sony:a7-iv">Объективы к камере</button>
+```
+
+- `data-camera` — `бренд:slug`: `${camera.brand.slug}:${camera.slug}`. Ровно это значение уходит в API как `camera`.
+- У компакта (`camera.mount === null`) объектив несъёмный — кнопку **не создавайте** (API ответит 400).
+- Кнопки в каждой карточке — удобно один обработчик на `#cameras` + `closest('.card__action')`.
+  Он же будет ловить клики и по карточкам объективов — у них такой кнопки нет, `closest` вернёт `null`.
+
+### Запрос
+
+`getLenses({ ...фильтры, camera: 'sony:a7-iv' })` и `getLensFacets` с тем же `camera` — счётчики байонетов
+тоже станут только по совместимым. Сценарий и остальные фильтры работают вместе с камерой.
+
+### Плашка «Подбор для»
+
+Уже есть в HTML (скрыта атрибутом `hidden`):
+
+```html
+<div id="camera-filter" class="for-camera" hidden>
+    <span class="for-camera__label">Подбор для:</span>
+    <strong id="camera-filter-name" class="for-camera__name"></strong>
+    <button id="camera-filter-clear" class="for-camera__clear" type="button" aria-label="Показать все объективы"></button>
+</div>
+```
+
+- Показать: `hidden = false`, имя камеры — в `#camera-filter-name`. Имя есть в ответе: `meta.camera.brand.name` + `meta.camera.model`
+  (или возьмите из карточки, по которой кликнули).
+- Крестик рисует CSS. Клик по `#camera-filter-clear` — убрать камеру из фильтра, спрятать плашку, перезагрузить.
+- При переключении на «Камеры» камеру тоже логично сбросить.
+
+### Метки на карточке объектива
+
+Когда в ответе `compatibility` не `null` — список меток после `card__title`:
+
+```html
+<ul class="tags">
+    <li class="tag tag--ok">Родной байонет</li>
+    <li class="tag tag--warn">Кроп-режим · 14.1 Мп</li>
+</ul>
+```
+
+- `compatibility.via === 'native'` → «Родной байонет», класс `tag--ok` (зелёная). Переходники появятся позже.
+- `compatibility.crop_mode === true` → «Кроп-режим · X Мп», класс `tag--warn` (оранжевая);
+  X — `compatibility.megapixels_on_camera` (может быть `null` — тогда просто «Кроп-режим»).
+- Фокусное на этой камере: `focal_on_camera_min_mm` / `_max_mm`. Если отличается от настоящего фокусного —
+  можно написать в характеристиках «85 мм (≈130 на камере)» или отдельной меткой без модификатора: `<li class="tag">≈130 мм на камере</li>`.

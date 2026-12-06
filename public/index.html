@@ -104,6 +104,12 @@
                     <button type="button" class="tab" data-mode="cameras" aria-pressed="true">Камеры</button>
                     <button type="button" class="tab" data-mode="lenses" aria-pressed="false">Объективы</button>
                 </div>
+                <!-- Плашка «Подбор для камеры»: показывает JS (hidden = false), когда объективы отфильтрованы по камере -->
+                <div id="camera-filter" class="for-camera" hidden>
+                    <span class="for-camera__label">Подбор для:</span>
+                    <strong id="camera-filter-name" class="for-camera__name"></strong>
+                    <button id="camera-filter-clear" class="for-camera__clear" type="button" aria-label="Показать все объективы"></button>
+                </div>
                 <h2 id="results-title" class="results__title">Все камеры</h2>
                 <p id="status" class="status" role="status" aria-live="polite"></p>
             </header>

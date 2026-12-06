@@ -51,11 +51,13 @@ try {
     $router->get('/api/lenses', static fn (array $query): JsonResponse => (new LensController(
         new LensRepository(Database::connection()),
         new UseCaseRepository(Database::connection()),
+        new CameraRepository(Database::connection()),
     ))->index($query));
 
     $router->get('/api/lenses/facets', static fn (array $query): JsonResponse => (new LensController(
         new LensRepository(Database::connection()),
         new UseCaseRepository(Database::connection()),
+        new CameraRepository(Database::connection()),
     ))->facets($query));
 
     $router->get('/api/use-cases',static fn (): JsonResponse =>

@@ -19,6 +19,9 @@ const activeFilters = document.getElementById('active-filters');
 const filtersReset = document.getElementById('filters-reset');
 const containerBtn = document.getElementById('catalog-tabs');
 const sectionCatalog = document.getElementById('catalog');
+const cameraFilter = document.getElementById('camera-filter');
+const cameraFilterName = document.getElementById('camera-filter-name');
+const cameraFilterClear = document.getElementById('camera-filter-clear');
 
 
 const PAGE_SIZE = 10;
@@ -26,6 +29,7 @@ let scenatioTap;
 let mode = 'cameras';
 let selectedUseCaseName;
 let priceReady = false; // границы бюджета выставлены (только при первой загрузке)
+let selectedCamera;
 
 //Создание елемента
 
@@ -85,6 +89,14 @@ const renderCard = (camera) => {
     footer.append(price, year);
 
     body.append(meta, title, renderSpecs(camera), footer);
+
+    if (camera.mount != null) {
+        const action = createEl('button', 'card__action', 'Объективы к камере');
+        action.type = 'button';
+        action.dataset.camera = `${camera.brand.slug}:${camera.slug}`;
+        body.append(action);
+    }
+
     li.append(media, body);
 
     return li;
@@ -163,6 +175,26 @@ const renderLensSpecs = (lens) => {
     return dl;
 };
 
+const renderCompatibility = (compatibility) => {
+    const tags = createEl('ul', 'tags');
+
+    if (compatibility.via === 'native') {
+        tags.append(createEl('li', 'tag', 'Родной байонет'));
+        tags.lastElementChild.classList.add('tag--ok');
+    }
+
+    if (compatibility.crop_mode === true) {
+        let text = 'Кроп-режим';
+        if (compatibility.megapixels_on_camera != null) {
+            text = `Кроп-режим · ${compatibility.megapixels_on_camera} Мп`;
+        }
+        tags.append(createEl('li', 'tag', text));
+        tags.lastElementChild.classList.add('tag--warn');
+    }
+
+    return tags;
+};
+
 const renderLens = (lens) => {
     const li = createEl('li', 'card');
     li.classList.add('card--lens');
@@ -181,7 +213,11 @@ const renderLens = (lens) => {
     const year = createEl('span', 'card__year', lens.release_year ?? '');
     footer.append(price, year);
 
-    body.append(meta, title, renderLensSpecs(lens), footer);
+    body.append(meta, title);
+    if (lens.compatibility != null) {
+        body.append(renderCompatibility(lens.compatibility));
+    }
+    body.append(renderLensSpecs(lens), footer);
     li.append(media, body);
 
     return li;
@@ -282,26 +318,52 @@ useCasesList.addEventListener("click", (event) => {
     
 });
 
+const setMode = (newMode) => {
+    mode = newMode;
+
+    for (const one of containerBtn.querySelectorAll('.tab')) {
+        one.setAttribute('aria-pressed', String(one.dataset.mode === mode));
+    }
+
+    sectionCatalog.dataset.mode = mode;
+
+    filters.reset();
+    priceReady = false;
+};
+
+const clearCamera = () => {
+    selectedCamera = undefined;
+    cameraFilter.hidden = true;
+};
+
 containerBtn.addEventListener("click", (event) => {
     const tab = event.target.closest('.tab');
     if (tab !== null && tab.dataset.mode !== mode) {
-        mode = tab.dataset.mode;
-
-
-        const all = containerBtn.querySelectorAll('.tab');
-        for (const one of all) {
-            one.setAttribute('aria-pressed', 'false');
-        }
-
-        tab.setAttribute('aria-pressed', 'true');
-
-        sectionCatalog.dataset.mode = mode;
-
-        filters.reset();
-        priceReady = false;
+        clearCamera();
+        setMode(tab.dataset.mode);
         loadCameras();
         loadMounts();
     }
+});
+
+cameras.addEventListener('click', (event) => {
+    const action = event.target.closest('.card__action');
+    if (action === null) return;
+
+    selectedCamera = action.dataset.camera;
+    cameraFilterName.textContent = action.closest('.card').querySelector('.card__title').textContent;
+    cameraFilter.hidden = false;
+
+    setMode('lenses');
+    loadCameras();
+    loadMounts();
+});
+
+cameraFilterClear.addEventListener('click', () => {
+    clearCamera();
+    priceReady = false;
+    loadCameras();
+    loadMounts();
 });
 
 const getFilters = () => {
@@ -318,6 +380,7 @@ const getFilters = () => {
     }
     params.mount = formData.getAll('mount');
     params.use_case = scenatioTap;
+    if (mode === 'lenses') params.camera = selectedCamera;
 
     //Бюджет
     if (priceReady === true) {
@@ -456,6 +519,8 @@ filtersReset.addEventListener('click', () => {
     filters.reset(); //снимает галочки
     resetPrice();
     resetScenario();
+    clearCamera();
+    priceReady = false;
     loadCameras();
     loadMounts();
 });

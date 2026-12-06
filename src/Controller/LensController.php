@@ -7,6 +7,7 @@ namespace App\Controller;
 use App\Http\HttpException;
 use App\Http\JsonResponse;
 use App\Http\QueryParams;
+use App\Repository\CameraRepository;
 use App\Repository\LensRepository;
 use App\Repository\UseCaseRepository;
 
@@ -18,12 +19,15 @@ final class LensController
     public function __construct(
         private readonly LensRepository $lenses,
         private readonly UseCaseRepository $useCases,
+        private readonly CameraRepository $cameras,
     ) {
     }
 
     /**
      * GET /api/lenses?use_case=portrait&mount=sony-e,canon-rf&kind=prime&price_min=200&price_max=1500
-     *                &limit=20&offset=0
+     *                &camera=sony:alpha-7-iv&limit=20&offset=0
+     *
+     * С camera в meta.camera — камера, для которой подобраны объективы (для плашки «Подбор для: …»).
      *
      * @param array<string, mixed> $query
      */
@@ -36,10 +40,19 @@ final class LensController
 
         $result = $this->lenses->search($filters, $limit, $offset);
 
-        return new JsonResponse([
-            'data' => $result['items'],
-            'meta' => ['total' => $result['total'], 'limit' => $limit, 'offset' => $offset],
-        ]);
+        $meta = ['total' => $result['total'], 'limit' => $limit, 'offset' => $offset];
+        if (isset($filters['camera'])) {
+            $camera = $filters['camera'];
+            $meta['camera'] = [
+                'slug'       => $camera['slug'],
+                'model'      => $camera['model'],
+                'brand'      => $camera['brand'],
+                'mount'      => $camera['mount'],
+                'megapixels' => $camera['megapixels'],
+            ];
+        }
+
+        return new JsonResponse(['data' => $result['items'], 'meta' => $meta]);
     }
 
     /**
@@ -78,6 +91,39 @@ final class LensController
             $filters['kinds'] = array_values(array_unique($kinds));
         }
 
+        if (($camera = $this->camera($params)) !== null) {
+            $filters['camera'] = $camera;
+        }
+
         return $filters + $params->priceRange(self::MAX_PRICE);
+    }
+
+    /**
+     * camera=brand:slug → камера с байонетом (или 400).
+     *
+     * @return array<string, mixed>|null
+     */
+    private function camera(QueryParams $params): ?array
+    {
+        $raw = $params->string('camera');
+        if ($raw === null) {
+            return null;
+        }
+
+        $parts = explode(':', $raw);
+        if (count($parts) !== 2) {
+            throw new HttpException(400, 'Parameter "camera" must look like "brand:slug"');
+        }
+        [$brand, $slug] = $parts;
+        QueryParams::checkSlug($brand, 'camera');
+        QueryParams::checkSlug($slug, 'camera');
+
+        $camera = $this->cameras->findForCompatibility($brand, $slug)
+            ?? throw new HttpException(400, "Unknown camera \"{$raw}\"");
+        if ($camera['mount'] === null) {
+            throw new HttpException(400, "Camera \"{$raw}\" has a built-in lens");
+        }
+
+        return $camera;
     }
 }

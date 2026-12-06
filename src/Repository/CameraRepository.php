@@ -83,6 +83,39 @@ final class CameraRepository
     }
 
     /**
+     * Камера для подбора совместимых объективов: байонет, кроп матрицы, мегапиксели.
+     *
+     * @return array{slug: string, model: string, brand: array{slug: string, name: string},
+     *               mount: ?array{slug: string, name: string}, crop_factor: float, megapixels: ?float}|null
+     */
+    public function findForCompatibility(string $brand, string $slug): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT c.slug, c.model, b.slug AS brand_slug, b.name AS brand_name,
+                    m.slug AS mount_slug, m.name AS mount_name, sf.crop_factor, c.megapixels
+               FROM cameras c
+               JOIN brands b ON b.id = c.brand_id
+               LEFT JOIN mounts m ON m.id = c.mount_id
+               JOIN sensor_formats sf ON sf.code = c.sensor_format
+              WHERE b.slug = :brand AND c.slug = :slug'
+        );
+        $stmt->execute(['brand' => $brand, 'slug' => $slug]);
+        $row = $stmt->fetch();
+        if ($row === false) {
+            return null;
+        }
+
+        return [
+            'slug'        => $row['slug'],
+            'model'       => $row['model'],
+            'brand'       => ['slug' => $row['brand_slug'], 'name' => $row['brand_name']],
+            'mount'       => $row['mount_slug'] === null ? null : ['slug' => $row['mount_slug'], 'name' => $row['mount_name']],
+            'crop_factor' => (float) $row['crop_factor'],
+            'megapixels'  => $row['megapixels'] === null ? null : (float) $row['megapixels'],
+        ];
+    }
+
+    /**
      * Счётчики для панели фильтров. Каждая группа считается с учётом всех ОСТАЛЬНЫХ фильтров,
      * но без своего: число у байонета показывает, сколько камер будет, если отметить и его.
      *

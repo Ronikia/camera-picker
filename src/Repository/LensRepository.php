@@ -11,11 +11,13 @@ use PDO;
  * Фильтры (значения уже провалидированы контроллером):
  *   brand?: string, use_case?: string,
  *   mounts?: list<string>, kinds?: list<string> (prime | zoom) — несколько значений = ИЛИ,
- *   price_min?: int, price_max?: int — объективы без цены при заданном бюджете не попадают.
+ *   price_min?: int, price_max?: int — объективы без цены при заданном бюджете не попадают,
+ *   camera?: камера из CameraRepository::findForCompatibility() (с байонетом) — только совместимые объективы,
+ *            у каждого появляется поле compatibility.
  * Разные фильтры объединяются через И.
  *
  * @phpstan-type Filters array{brand?: string, use_case?: string, mounts?: list<string>, kinds?: list<string>,
- *                             price_min?: int, price_max?: int}
+ *                             price_min?: int, price_max?: int, camera?: array<string, mixed>}
  */
 final class LensRepository
 {
@@ -29,6 +31,14 @@ final class LensRepository
     public const KINDS = [
         'prime' => ['name' => 'Фикс', 'sql' => 'l.focal_min_mm = l.focal_max_mm'],
         'zoom'  => ['name' => 'Зум',  'sql' => 'l.focal_min_mm < l.focal_max_mm'],
+    ];
+
+    /**
+     * Байонеты объективов, которые камера принимает кроме своего (без переходников).
+     * Камеры Canon EF-S принимают и объективы EF.
+     */
+    public const EXTRA_LENS_MOUNTS = [
+        'canon-ef-s' => ['canon-ef'],
     ];
 
     public function __construct(private readonly PDO $pdo)
@@ -70,7 +80,11 @@ final class LensRepository
         $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
         $stmt->execute();
 
-        $items = array_map($this->mapRow(...), $stmt->fetchAll());
+        $camera = $filters['camera'] ?? null;
+        $items = array_map(
+            fn (array $row): array => $this->mapRow($row, $camera),
+            $stmt->fetchAll(),
+        );
 
         return ['items' => $items, 'total' => $total];
     }
@@ -195,6 +209,11 @@ final class LensRepository
             $where[] = 'l.price_usd <= :price_max';
             $params['price_max'] = $filters['price_max'];
         }
+        if (isset($filters['camera'])) {
+            // Совместимость не участвует в счётчиках как отдельная группа — применяется всегда
+            $lensMounts = self::lensMountsFor($filters['camera']['mount']['slug']);
+            $where[] = 'm.slug IN (' . $this->placeholders('camera_mount', $lensMounts, $params) . ')';
+        }
         if (isset($filters['use_case'])) {
             $join = ' JOIN lens_use_cases lu ON lu.lens_id = l.id
                       JOIN use_cases u ON u.id = lu.use_case_id AND u.slug = :use_case';
@@ -211,6 +230,47 @@ final class LensRepository
               . ($where === [] ? '' : ' WHERE ' . implode(' AND ', $where));
 
         return [$from, $params];
+    }
+
+    /**
+     * @return list<string> байонеты объективов, которые подходят к камере с байонетом $cameraMount
+     */
+    public static function lensMountsFor(string $cameraMount): array
+    {
+        return [$cameraMount, ...(self::EXTRA_LENS_MOUNTS[$cameraMount] ?? [])];
+    }
+
+    /**
+     * Как объектив работает на камере:
+     *  - crop_mode: объектив рассчитан на меньший кадр, чем матрица (APS-C объектив на полном кадре) —
+     *    камера снимает с обрезкой, megapixels_on_camera — сколько мегапикселей остаётся;
+     *  - focal_on_camera_*: эквивалентное фокусное на этой камере (кроп = больший из кропа камеры и объектива).
+     *
+     * @param array<string, mixed> $row    строка объектива (NUMERIC уже приведены к float)
+     * @param array<string, mixed> $camera
+     * @return array<string, mixed>
+     */
+    private function compatibility(array $row, array $camera): array
+    {
+        $lensCrop = (float) $row['crop_factor'];
+        $cameraCrop = $camera['crop_factor'];
+        $cropMode = $lensCrop > $cameraCrop;
+        $effectiveCrop = max($lensCrop, $cameraCrop);
+
+        $megapixels = null;
+        if ($camera['megapixels'] !== null) {
+            $megapixels = $cropMode
+                ? round($camera['megapixels'] * ($cameraCrop / $lensCrop) ** 2, 1)
+                : $camera['megapixels'];
+        }
+
+        return [
+            'via'                    => 'native',
+            'crop_mode'              => $cropMode,
+            'megapixels_on_camera'   => $megapixels,
+            'focal_on_camera_min_mm' => (int) round($row['focal_min_mm'] * $effectiveCrop),
+            'focal_on_camera_max_mm' => (int) round($row['focal_max_mm'] * $effectiveCrop),
+        ];
     }
 
     /**
@@ -241,10 +301,11 @@ final class LensRepository
     }
 
     /**
-     * @param array<string, mixed> $row
+     * @param array<string, mixed>      $row
+     * @param array<string, mixed>|null $camera камера из фильтра — тогда добавляется compatibility
      * @return array<string, mixed>
      */
-    private function mapRow(array $row): array
+    private function mapRow(array $row, ?array $camera = null): array
     {
         foreach (self::FLOAT_COLUMNS as $column) {
             if ($row[$column] !== null) {
@@ -263,6 +324,7 @@ final class LensRepository
             // Эквивалентное фокусное (на полном кадре), округлённое до мм
             'focal_equiv_min_mm'  => (int) round($row['focal_min_mm'] * $crop),
             'focal_equiv_max_mm'  => (int) round($row['focal_max_mm'] * $crop),
+            'compatibility'       => $camera === null ? null : $this->compatibility($row, $camera),
         ] + array_diff_key($row, array_flip([
             'slug', 'model', 'brand_slug', 'brand_name', 'mount_slug', 'mount_name',
             'designed_for_format', 'format_name', 'crop_factor',

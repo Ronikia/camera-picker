@@ -89,6 +89,7 @@ curl 'http://localhost:8000/api/cameras?type=mirrorless&sensor=full_frame'
 | `mount` | `sony-e,canon-rf` | слаги байонетов через запятую (любой из) |
 | `kind` | `prime` | `prime` (фикс) \| `zoom`, через запятую |
 | `price_min`, `price_max` | `200`, `1500` | бюджет в USD |
+| `camera` | `sony:a7-iv` | `бренд:slug` камеры — только совместимые с ней объективы |
 | `limit`, `offset` | `20`, `40` | пагинация, `limit` ≤ 100 |
 
 Ответ того же вида, что у камер. Поля объектива:
@@ -108,9 +109,29 @@ curl 'http://localhost:8000/api/cameras?type=mirrorless&sensor=full_frame'
 `match` считает `src/Scoring/LensMatcher.php`: главное — попадание эквивалентного фокусного в диапазон сценария
 (`FOCAL_RANGES`), дальше светосила, стабилизация, вес, увеличение (для макро).
 
+#### Совместимость (`camera`)
+
+Совместимы объективы с байонетом камеры; камеры Canon EF-S принимают ещё и EF
+(`LensRepository::EXTRA_LENS_MOUNTS`). Переходники пока не учитываются. Камера с несъёмным объективом → 400.
+
+С `camera` у каждого объектива заполнено `compatibility` (без него — `null`), а в `meta.camera` — сама камера:
+
+```json
+"compatibility": { "via": "native", "crop_mode": true, "megapixels_on_camera": 14.1,
+                   "focal_on_camera_min_mm": 28, "focal_on_camera_max_mm": 77 },
+"meta": { "total": 14, "limit": 10, "offset": 0,
+          "camera": { "slug": "a7-iv", "model": "Alpha 7 IV", "brand": { "slug": "sony", "name": "Sony" },
+                      "mount": { "slug": "sony-e", "name": "Sony E" }, "megapixels": 33.0 } }
+```
+
+- `crop_mode` — объектив рассчитан на меньший кадр, чем матрица (APS-C объектив на полнокадровой камере):
+  камера снимает с обрезкой, `megapixels_on_camera` — сколько мегапикселей остаётся.
+- `focal_on_camera_*` — эквивалентное фокусное на этой камере (FE 85 на A6400 ≈ 130 мм).
+- Процент `match` пока считается по самому объективу, без учёта камеры.
+
 ### `GET /api/lenses/facets`
 
-Те же параметры фильтров, что у `/api/lenses`; правила счётчиков как у камер:
+Те же параметры фильтров, что у `/api/lenses` (включая `camera`); правила счётчиков как у камер:
 
 ```json
 { "data": {
