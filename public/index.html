@@ -120,5 +120,23 @@
         </div>
     </section>
 </main>
+
+<!-- Панель сравнения внизу экрана: показывает JS (hidden = false), когда выбрана хотя бы одна камера -->
+<div id="compare-bar" class="compare-bar" hidden>
+    <span class="compare-bar__text">Сравнение: <strong id="compare-count">0</strong> из 4</span>
+    <button id="compare-open" class="compare-bar__open" type="button">Сравнить</button>
+    <button id="compare-clear" class="compare-bar__clear" type="button">Очистить</button>
+</div>
+
+<!-- Окно сравнения: открывается showModal(), таблицу внутри создаёт JS (разметка — docs/frontend-markup.md) -->
+<dialog id="compare-dialog" class="compare-dialog" aria-labelledby="compare-title">
+    <div class="compare-dialog__head">
+        <h2 id="compare-title" class="compare-dialog__title">Сравнение камер</h2>
+        <button id="compare-close" class="compare-dialog__close" type="button" aria-label="Закрыть"></button>
+    </div>
+    <div class="compare-dialog__body">
+        <table id="compare-table" class="compare-table"></table>
+    </div>
+</dialog>
 </body>
 </html>

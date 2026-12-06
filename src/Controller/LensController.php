@@ -110,13 +110,7 @@ final class LensController
             return null;
         }
 
-        $parts = explode(':', $raw);
-        if (count($parts) !== 2) {
-            throw new HttpException(400, 'Parameter "camera" must look like "brand:slug"');
-        }
-        [$brand, $slug] = $parts;
-        QueryParams::checkSlug($brand, 'camera');
-        QueryParams::checkSlug($slug, 'camera');
+        [$brand, $slug] = QueryParams::checkCameraKey($raw, 'camera');
 
         $camera = $this->cameras->findForCompatibility($brand, $slug)
             ?? throw new HttpException(400, "Unknown camera \"{$raw}\"");

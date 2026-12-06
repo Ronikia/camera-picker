@@ -46,6 +46,23 @@ export function getCameraFacets(filters = {}, signal) {
 }
 
 /**
+ * Сравнение камер: полные данные + проценты по всем сценариям.
+ *
+ * @param {string[]} items ключи камер 'бренд:slug', не больше 4: ['sony:a7-iv', 'nikon:z6-iii']
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{
+ *     data: Array<Object>,   // камеры в порядке items; у каждой matches: { portrait: 91, ... }
+ *     meta: {
+ *         rows: Array<{key: string, label: string, unit: ?string, better: 'higher'|'lower'|null}>,
+ *         use_cases: Array<{slug: string, name: string}>
+ *     }
+ * }>}
+ */
+export function compareCameras(items, signal) {
+    return request('/api/cameras/compare', { items }, signal);
+}
+
+/**
  * Список объективов.
  *
  * @param {Object} [filters] { use_case, brand, mount, kind, camera, price_min, price_max, limit, offset }

@@ -80,6 +80,25 @@ curl 'http://localhost:8000/api/cameras?type=mirrorless&sensor=full_frame'
 показывает, сколько камер будет, если отметить и его. В `mounts` перечислены все байонеты, у которых есть камеры,
 даже если сейчас у них 0. Порядок постоянный. `price` — диапазон цен без учёта бюджета, для границ слайдера.
 
+### `GET /api/cameras/compare`
+
+`items` — ключи камер `бренд:slug` через запятую, от 1 до 4: `?items=sony:a7-iv,nikon:z6-iii`.
+Камеры приходят в порядке `items`; неизвестная камера → 400.
+
+```json
+{ "data": [ { "slug": "a7-iv", "model": "Alpha 7 IV", "...": "те же поля, что в /api/cameras, без match",
+              "matches": { "portrait": 91, "landscape": 75, "sport": 55 } } ],
+  "meta": {
+    "rows": [ { "key": "weight_g", "label": "Вес", "unit": "г", "better": "lower" } ],
+    "use_cases": [ { "slug": "portrait", "name": "Портрет" } ]
+  } }
+```
+
+- `rows` — строки таблицы по порядку: `key` — поле камеры, `better` — какое значение лучше
+  (`higher` | `lower` | `null` — не сравнивается; для да/нет `higher` = «да» лучше).
+  Список строк — `CameraController::COMPARE_ROWS`.
+- `use_cases` — строки процентов по сценариям; значение берётся из `matches[slug]`, больше — лучше.
+
 ### `GET /api/lenses`
 
 | Параметр | Пример | |

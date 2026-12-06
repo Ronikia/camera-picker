@@ -251,3 +251,90 @@
   X — `compatibility.megapixels_on_camera` (может быть `null` — тогда просто «Кроп-режим»).
 - Фокусное на этой камере: `focal_on_camera_min_mm` / `_max_mm`. Если отличается от настоящего фокусного —
   можно написать в характеристиках «85 мм (≈130 на камере)» или отдельной меткой без модификатора: `<li class="tag">≈130 мм на камере</li>`.
+
+## Сравнение камер (этап 5)
+
+Сценарий: на карточках камер флажок «Сравнить» → внизу панель «Сравнение: 2 из 4 · Сравнить · Очистить» →
+по «Сравнить» окно с таблицей. Выбор хранится в JS и не сбрасывается при смене фильтров и сценария.
+Объективы пока не сравниваются — флажок только на карточках камер.
+
+### Флажок на карточке камеры
+
+Внутри `card__media` (CSS прижмёт его к правому верхнему углу; бейдж процента — в левом):
+
+```html
+<label class="compare-toggle">
+    <input type="checkbox" data-camera="sony:a7-iv">
+    <span>Сравнить</span>
+</label>
+```
+
+- `data-camera` — тот же ключ `бренд:slug`, что у кнопки «Объективы к камере».
+- При перерисовке списка флажок должен быть отмечен, если камера уже выбрана (как галочки байонетов).
+- Карточки не внутри формы `#filters`, поэтому `change` флажка **не** перезагрузит список — обработчик нужен свой
+  (удобно один на `#cameras`, событие `change` всплывает).
+- Выбрано 4 — остальным флажкам `disabled = true` (CSS сделает их бледными), меньше 4 — снова `false`.
+
+### Панель внизу
+
+Уже есть в HTML, скрыта:
+
+```html
+<div id="compare-bar" class="compare-bar" hidden>
+    <span class="compare-bar__text">Сравнение: <strong id="compare-count">0</strong> из 4</span>
+    <button id="compare-open" class="compare-bar__open" type="button">Сравнить</button>
+    <button id="compare-clear" class="compare-bar__clear" type="button">Очистить</button>
+</div>
+```
+
+- Выбрана хотя бы одна камера — `hidden = false`, число — в `#compare-count`.
+- Сравнивать одну камеру не с чем: при одной можно `disabled` на `#compare-open`.
+- «Очистить» — забыть выбор, снять флажки в карточках, спрятать панель.
+
+### Окно
+
+```html
+<dialog id="compare-dialog" class="compare-dialog">
+    ...
+    <table id="compare-table" class="compare-table"></table>
+</dialog>
+```
+
+- Открыть: `compareDialog.showModal()`, закрыть: `compareDialog.close()` (кнопка `#compare-close`).
+  Esc и затемнение фона браузер делает сам.
+- Данные: `compareCameras(['sony:a7-iv', 'nikon:z6-iii'])` из `api.js`. Ответ описан в development.md:
+  `data` — камеры, `meta.rows` — строки характеристик, `meta.use_cases` — строки сценариев.
+
+### Таблица
+
+Создаётся заново при каждом открытии (`replaceChildren`):
+
+```html
+<table id="compare-table" class="compare-table">
+    <thead>
+        <tr>
+            <th scope="col"></th>
+            <th scope="col">Sony Alpha 7 IV <button type="button" class="compare-remove" data-camera="sony:a7-iv" aria-label="Убрать"></button></th>
+            <th scope="col">Nikon Z6 III <button type="button" class="compare-remove" data-camera="nikon:z6-iii" aria-label="Убрать"></button></th>
+        </tr>
+    </thead>
+    <tbody>
+        <tr class="compare-table__section"><th colspan="3">Характеристики</th></tr>
+        <tr><th scope="row">Вес</th><td class="is-best">658 г</td><td>760 г</td></tr>
+        ...
+        <tr class="compare-table__section"><th colspan="3">Соответствие сценариям</th></tr>
+        <tr><th scope="row">Портрет</th><td>91%</td><td class="is-best">92%</td></tr>
+        ...
+    </tbody>
+</table>
+```
+
+- `colspan` у подзаголовка = число камер + 1.
+- Строки характеристик — по `meta.rows`: значение `camera[row.key]`. Особые поля:
+  `sensor_format` и `mount` — объекты, выводите `.name` (у компакта `mount` = `null`);
+  `ibis` / `weather_sealed` — «Да» / «Нет»; `null` — «—»; `row.unit` — после числа (у `$` — перед).
+- `is-best`: для `better: 'higher'` — у максимального значения в строке, `'lower'` — у минимального,
+  `null` — ни у кого. `null`-значения не участвуют. Если все значения равны — подсвечивать нечего.
+  Да/нет — это `true`/`false`: для сравнения их удобно превратить в 1/0 (`Number(true)` → 1).
+- Строки сценариев — по `meta.use_cases`: значение `camera.matches[useCase.slug]` + «%», больше — лучше.
+- `compare-remove` («×» рисует CSS) — убрать камеру из сравнения; если осталась одна — окно можно закрыть.

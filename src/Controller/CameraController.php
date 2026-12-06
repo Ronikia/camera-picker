@@ -14,6 +14,25 @@ final class CameraController
 {
     private const MAX_LIMIT = 100;
     private const MAX_PRICE = 1_000_000;
+    public const MAX_COMPARE = 4;
+
+    /**
+     * Строки таблицы сравнения: поле камеры, подпись, единица, какое значение лучше
+     * (higher | lower | null — не сравнивается). Для да/нет «higher» значит «да лучше».
+     */
+    private const COMPARE_ROWS = [
+        ['key' => 'sensor_format',        'label' => 'Матрица',              'unit' => null,   'better' => null],
+        ['key' => 'megapixels',           'label' => 'Разрешение',           'unit' => 'Мп',   'better' => 'higher'],
+        ['key' => 'mount',                'label' => 'Байонет',              'unit' => null,   'better' => null],
+        ['key' => 'burst_fps',            'label' => 'Серия',                'unit' => 'к/с',  'better' => 'higher'],
+        ['key' => 'iso_max',              'label' => 'Макс. ISO',            'unit' => null,   'better' => 'higher'],
+        ['key' => 'video_max_resolution', 'label' => 'Видео',                'unit' => null,   'better' => null],
+        ['key' => 'ibis',                 'label' => 'Стабилизация матрицы', 'unit' => null,   'better' => 'higher'],
+        ['key' => 'weather_sealed',       'label' => 'Защита от погоды',     'unit' => null,   'better' => 'higher'],
+        ['key' => 'weight_g',             'label' => 'Вес',                  'unit' => 'г',    'better' => 'lower'],
+        ['key' => 'price_usd',            'label' => 'Цена',                 'unit' => '$',    'better' => 'lower'],
+        ['key' => 'release_year',         'label' => 'Год',                  'unit' => null,   'better' => null],
+    ];
 
     public function __construct(
         private readonly CameraRepository $cameras,
@@ -50,6 +69,43 @@ final class CameraController
     public function facets(array $query): JsonResponse
     {
         return new JsonResponse(['data' => $this->cameras->facets($this->filters(new QueryParams($query)))]);
+    }
+
+    /**
+     * GET /api/cameras/compare?items=sony:a7-iv,nikon:z6-iii — до MAX_COMPARE камер в порядке items,
+     * у каждой matches: { use_case slug: 0..100 }. В meta — строки таблицы и список сценариев.
+     *
+     * @param array<string, mixed> $query
+     */
+    public function compare(array $query): JsonResponse
+    {
+        $params = new QueryParams($query);
+        $items = $params->list('items');
+        if ($items === []) {
+            throw new HttpException(400, 'Parameter "items" is required');
+        }
+        if (count($items) > self::MAX_COMPARE) {
+            throw new HttpException(400, 'At most ' . self::MAX_COMPARE . ' cameras can be compared');
+        }
+
+        $keys = array_map(static fn (string $item): array => QueryParams::checkCameraKey($item, 'items'), $items);
+        $cameras = $this->cameras->findForComparison($keys);
+
+        if (count($cameras) !== count($keys)) {
+            $found = array_map(static fn (array $c): string => "{$c['brand']['slug']}:{$c['slug']}", $cameras);
+            $missing = array_values(array_diff($items, $found));
+            throw new HttpException(400, "Unknown camera \"{$missing[0]}\"");
+        }
+
+        $useCases = array_map(
+            static fn (array $u): array => ['slug' => $u['slug'], 'name' => $u['name']],
+            $this->useCases->all(),
+        );
+
+        return new JsonResponse([
+            'data' => $cameras,
+            'meta' => ['rows' => self::COMPARE_ROWS, 'use_cases' => $useCases],
+        ]);
     }
 
     /**

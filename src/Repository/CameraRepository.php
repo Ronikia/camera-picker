@@ -83,6 +83,81 @@ final class CameraRepository
     }
 
     /**
+     * Камеры для сравнения — в порядке $keys, с процентами по всем сценариям (matches: slug => 0..100).
+     * Ключи, которых нет в БД, в ответ не попадают — их проверяет вызывающий код.
+     *
+     * @param list<array{0: string, 1: string}> $keys [brand slug, camera slug]
+     * @return list<array<string, mixed>>
+     */
+    public function findForComparison(array $keys): array
+    {
+        if ($keys === []) {
+            return [];
+        }
+
+        $params = [];
+        $pairs = [];
+        foreach ($keys as $i => [$brand, $slug]) {
+            $pairs[] = "(:brand{$i}, :slug{$i})";
+            $params["brand{$i}"] = $brand;
+            $params["slug{$i}"] = $slug;
+        }
+
+        $stmt = $this->pdo->prepare(
+            'SELECT c.id, c.slug, c.model,
+                    b.slug AS brand_slug, b.name AS brand_name,
+                    m.slug AS mount_slug, m.name AS mount_name,
+                    c.body_type, c.sensor_format, sf.name AS sensor_format_name,
+                    c.megapixels, c.ibis, c.ibis_stops, c.video_max_resolution, c.video_max_fps,
+                    c.iso_max, c.burst_fps, c.weather_sealed, c.weight_g, c.price_usd,
+                    c.release_year, c.verified, NULL AS match
+               FROM cameras c
+               JOIN brands b ON b.id = c.brand_id
+               LEFT JOIN mounts m ON m.id = c.mount_id
+               JOIN sensor_formats sf ON sf.code = c.sensor_format
+              WHERE (b.slug, c.slug) IN (' . implode(', ', $pairs) . ')'
+        );
+        $this->bindAll($stmt, $params);
+        $stmt->execute();
+
+        // id => камера; ключ «бренд:slug» => id — чтобы вернуть в порядке запроса
+        $byKey = [];
+        $cameras = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $id = (int) $row['id'];
+            unset($row['id']);
+            $cameras[$id] = $this->mapRow($row);
+            unset($cameras[$id]['match']); // вместо него matches по всем сценариям
+            $byKey["{$row['brand_slug']}:{$row['slug']}"] = $id;
+        }
+        if ($cameras === []) {
+            return [];
+        }
+
+        $matches = $this->pdo->prepare(
+            'SELECT cu.camera_id, u.slug, cu.match
+               FROM camera_use_cases cu
+               JOIN use_cases u ON u.id = cu.use_case_id
+              WHERE cu.camera_id = ANY (CAST(:ids AS int[]))
+              ORDER BY u.sort_order'
+        );
+        $matches->execute(['ids' => '{' . implode(',', array_keys($cameras)) . '}']);
+        foreach ($matches as $row) {
+            $cameras[$row['camera_id']]['matches'][$row['slug']] = (int) $row['match'];
+        }
+
+        $result = [];
+        foreach ($keys as [$brand, $slug]) {
+            $id = $byKey["{$brand}:{$slug}"] ?? null;
+            if ($id !== null) {
+                $result[] = $cameras[$id] + ['matches' => []];
+            }
+        }
+
+        return $result;
+    }
+
+    /**
      * Камера для подбора совместимых объективов: байонет, кроп матрицы, мегапиксели.
      *
      * @return array{slug: string, model: string, brand: array{slug: string, name: string},

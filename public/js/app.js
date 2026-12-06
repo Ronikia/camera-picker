@@ -1,4 +1,4 @@
-import { getCameras, getUseCases, getCameraFacets, getLenses, getLensFacets } from './api.js';
+import { getCameras, getUseCases, getCameraFacets, getLenses, getLensFacets, compareCameras } from './api.js';
 
 //Работа с DOM.
 //Формат данных и параметры API — docs/development.md.
@@ -22,9 +22,18 @@ const sectionCatalog = document.getElementById('catalog');
 const cameraFilter = document.getElementById('camera-filter');
 const cameraFilterName = document.getElementById('camera-filter-name');
 const cameraFilterClear = document.getElementById('camera-filter-clear');
+const compareBar = document.getElementById('compare-bar');
+const compareCount = document.getElementById('compare-count');
+const compareOpen = document.getElementById('compare-open');
+const compareClear = document.getElementById('compare-clear');
+const compareDialog = document.getElementById('compare-dialog');
+const compareClose = document.getElementById('compare-close');
+const compareTable = document.getElementById('compare-table');
 
 
 const PAGE_SIZE = 10;
+const MAX_COMPARE = 4;
+const compareSelected = [];
 let scenatioTap;
 let mode = 'cameras';
 let selectedUseCaseName;
@@ -77,6 +86,7 @@ const renderCard = (camera) => {
     if (camera.match != null) {
         media.append(createEl('span', 'card__badge', `${camera.match}% ${selectedUseCaseName}`));
     }
+    media.append(renderCompareToggle(`${camera.brand.slug}:${camera.slug}`));
 
     const body = createEl('div', 'card__body');
     const mount = camera.mount?.name ?? 'несъёмный объектив';
@@ -100,6 +110,20 @@ const renderCard = (camera) => {
     li.append(media, body);
 
     return li;
+};
+
+//Флажок «Сравнить»
+
+const renderCompareToggle = (key) => {
+    const label = createEl('label', 'compare-toggle');
+    const input = createEl('input');
+    input.type = 'checkbox';
+    input.dataset.camera = key;
+    input.checked = compareSelected.includes(key);
+    input.disabled = !input.checked && compareSelected.length >= MAX_COMPARE;
+
+    label.append(input, createEl('span', '', 'Сравнить'));
+    return label;
 };
 
 //Рендер кейса
@@ -523,6 +547,184 @@ filtersReset.addEventListener('click', () => {
     priceReady = false;
     loadCameras();
     loadMounts();
+});
+
+
+//Сравнение: панель и флажки в карточках
+
+const updateCompare = () => {
+    compareBar.hidden = compareSelected.length === 0;
+    compareCount.textContent = compareSelected.length;
+    compareOpen.disabled = compareSelected.length < 2;
+
+    for (const input of cameras.querySelectorAll('.compare-toggle input')) {
+        input.checked = compareSelected.includes(input.dataset.camera);
+        input.disabled = !input.checked && compareSelected.length >= MAX_COMPARE;
+    }
+};
+
+const removeFromCompare = (key) => {
+    const index = compareSelected.indexOf(key);
+    if (index !== -1) compareSelected.splice(index, 1);
+};
+
+cameras.addEventListener('change', (event) => {
+    const input = event.target.closest('.compare-toggle input');
+    if (input === null) return;
+
+    if (input.checked) {
+        compareSelected.push(input.dataset.camera);
+    } else {
+        removeFromCompare(input.dataset.camera);
+    }
+    updateCompare();
+});
+
+compareClear.addEventListener('click', () => {
+    compareSelected.length = 0;
+    updateCompare();
+});
+
+//Сравнение: значения в таблице
+
+const formatCompareValue = (row, camera) => {
+    const value = camera[row.key];
+
+    if (value == null) return '—';
+    if (typeof value === 'boolean') return value ? 'Да' : 'Нет';
+    if (row.key === 'sensor_format' || row.key === 'mount') return value.name;
+    if (row.key === 'video_max_resolution') {
+        return `${value.toUpperCase()} ${camera.video_max_fps ?? ''}p`;
+    }
+    if (row.unit === '$') return `$${value}`;
+    if (row.unit != null) return `${value} ${row.unit}`;
+    return String(value);
+};
+
+const bestIndexes = (values, better) => {
+    if (better == null) return [];
+
+    const known = values.filter((value) => value != null);
+    if (known.length < 2) return [];
+
+    const target = better === 'higher' ? Math.max(...known) : Math.min(...known);
+    if (known.every((value) => value === target)) return [];
+
+    const result = [];
+    values.forEach((value, index) => {
+        if (value === target) result.push(index);
+    });
+    return result;
+};
+
+const compareNumber = (value) => {
+    if (value == null) return null;
+    return Number(value);
+};
+
+//Сравнение: таблица
+
+const renderCompareSection = (title, columns) => {
+    const tr = createEl('tr', 'compare-table__section');
+    const th = createEl('th', '', title);
+    th.colSpan = columns;
+    tr.append(th);
+    return tr;
+};
+
+const renderCompareRow = (label, texts, values, better) => {
+    const tr = createEl('tr');
+    const th = createEl('th', '', label);
+    th.scope = 'row';
+    tr.append(th);
+
+    const best = bestIndexes(values, better);
+    texts.forEach((text, index) => {
+        const td = createEl('td', '', text);
+        if (best.includes(index)) td.classList.add('is-best');
+        tr.append(td);
+    });
+    return tr;
+};
+
+const renderCompareTable = (response) => {
+    const list = response.data;
+    const columns = list.length + 1;
+
+    const thead = createEl('thead');
+    const headRow = createEl('tr');
+    const corner = createEl('th');
+    corner.scope = 'col';
+    headRow.append(corner);
+    for (const camera of list) {
+        const th = createEl('th', '', `${camera.brand.name} ${camera.model}`);
+        th.scope = 'col';
+        const remove = createEl('button', 'compare-remove');
+        remove.type = 'button';
+        remove.dataset.camera = `${camera.brand.slug}:${camera.slug}`;
+        remove.setAttribute('aria-label', 'Убрать');
+        th.append(remove);
+        headRow.append(th);
+    }
+    thead.append(headRow);
+
+    const tbody = createEl('tbody');
+    tbody.append(renderCompareSection('Характеристики', columns));
+    for (const row of response.meta.rows) {
+        tbody.append(renderCompareRow(
+            row.label,
+            list.map((camera) => formatCompareValue(row, camera)),
+            list.map((camera) => compareNumber(camera[row.key])),
+            row.better,
+        ));
+    }
+
+    tbody.append(renderCompareSection('Соответствие сценариям', columns));
+    for (const useCase of response.meta.use_cases) {
+        const values = list.map((camera) => camera.matches[useCase.slug] ?? null);
+        tbody.append(renderCompareRow(
+            useCase.name,
+            values.map((value) => (value == null ? '—' : `${value}%`)),
+            values,
+            'higher',
+        ));
+    }
+
+    compareTable.replaceChildren(thead, tbody);
+};
+
+const loadCompare = async () => {
+    compareTable.replaceChildren(createEl('caption', '', 'Загрузка, подождите'));
+    try {
+        renderCompareTable(await compareCameras(compareSelected));
+    } catch (error) {
+        compareTable.replaceChildren(createEl('caption', '', error.message));
+    }
+};
+
+//Сравнение: окно
+
+compareOpen.addEventListener('click', () => {
+    compareDialog.showModal();
+    loadCompare();
+});
+
+compareClose.addEventListener('click', () => {
+    compareDialog.close();
+});
+
+compareTable.addEventListener('click', (event) => {
+    const remove = event.target.closest('.compare-remove');
+    if (remove === null) return;
+
+    removeFromCompare(remove.dataset.camera);
+    updateCompare();
+
+    if (compareSelected.length < 2) {
+        compareDialog.close();
+    } else {
+        loadCompare();
+    }
 });
 
 

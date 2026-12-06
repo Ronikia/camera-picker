@@ -110,6 +110,21 @@ final class QueryParams
         return array_filter(['price_min' => $min, 'price_max' => $max], static fn (?int $v): bool => $v !== null);
     }
 
+    /**
+     * Ключ камеры «бренд:slug» → [brand, slug].
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function checkCameraKey(string $value, string $name): array
+    {
+        $parts = explode(':', $value);
+        if (count($parts) !== 2) {
+            throw new HttpException(400, "Parameter \"{$name}\" must look like \"brand:slug\"");
+        }
+
+        return [self::checkSlug($parts[0], $name), self::checkSlug($parts[1], $name)];
+    }
+
     public static function checkSlug(string $value, string $name): string
     {
         if (strlen($value) > 128 || !preg_match(self::SLUG_PATTERN, $value)) {

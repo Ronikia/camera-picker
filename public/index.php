@@ -48,6 +48,11 @@ try {
         new UseCaseRepository(Database::connection()),
     ))->facets($query));
 
+    $router->get('/api/cameras/compare', static fn (array $query): JsonResponse => (new CameraController(
+        new CameraRepository(Database::connection()),
+        new UseCaseRepository(Database::connection()),
+    ))->compare($query));
+
     $router->get('/api/lenses', static fn (array $query): JsonResponse => (new LensController(
         new LensRepository(Database::connection()),
         new UseCaseRepository(Database::connection()),
