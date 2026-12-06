@@ -1,4 +1,4 @@
-import { getCameras, getUseCases, getCameraFacets } from './api.js';
+import { getCameras, getUseCases, getCameraFacets, getLenses, getLensFacets } from './api.js';
 
 //Работа с DOM.
 //Формат данных и параметры API — docs/development.md.
@@ -17,10 +17,13 @@ const priceMin = document.getElementById('price-min');
 const priceMax = document.getElementById('price-max');
 const activeFilters = document.getElementById('active-filters');
 const filtersReset = document.getElementById('filters-reset');
+const containerBtn = document.getElementById('catalog-tabs');
+const sectionCatalog = document.getElementById('catalog');
 
 
 const PAGE_SIZE = 10;
 let scenatioTap;
+let mode = 'cameras';
 let selectedUseCaseName;
 let priceReady = false; // границы бюджета выставлены (только при первой загрузке)
 
@@ -104,7 +107,7 @@ const renderUseCase = (useCase) => {
     return btn;
 };
 
-//Рендер байонета (галочка со счётчиком)
+//Рендер байонета
 
 const renderMount = (mount, selected) => {
     const label = createEl('label', 'check');
@@ -125,6 +128,64 @@ const renderMount = (mount, selected) => {
     return label;
 };
 
+//Рендер объектива
+
+const formatFocal = (lens) => {
+    if (lens.focal_min_mm === lens.focal_max_mm) {
+        return `${lens.focal_min_mm} мм`;
+    }
+    return `${lens.focal_min_mm}–${lens.focal_max_mm} мм`;
+};
+
+const formatAperture = (lens) => {
+    if (lens.aperture_wide === lens.aperture_tele) {
+        return `f/${lens.aperture_wide}`;
+    }
+    return `f/${lens.aperture_wide}–${lens.aperture_tele}`;
+};
+
+const renderLensSpecs = (lens) => {
+    const dl = createEl('dl', 'card__specs');
+    const rows = [
+        ['Фокусное', formatFocal(lens)],
+        ['Диафрагма', formatAperture(lens)],
+        ['Вес', lens.weight_g != null ? `${lens.weight_g} г` : null]
+    ];
+    for (const [key, value] of rows) {
+        if (value == null) {
+            continue;
+        }
+        const item = createEl('div');
+        item.append(createEl('dt', '', key), createEl('dd', '', value));
+        dl.append(item);
+    }
+
+    return dl;
+};
+
+const renderLens = (lens) => {
+    const li = createEl('li', 'card');
+    li.classList.add('card--lens');
+
+    const media = createEl('div', 'card__media');
+    if (lens.match != null) {
+        media.append(createEl('span', 'card__badge', `${lens.match}% ${selectedUseCaseName}`));
+    }
+
+    const body = createEl('div', 'card__body');
+    const meta = createEl('p', 'card__meta', `Объектив · ${lens.mount.name} · ${lens.designed_for_format.name}`);
+    const title = createEl('h3', 'card__title', `${lens.brand.name} ${lens.model}`);
+
+    const footer = createEl('div', 'card__footer');
+    const price = createEl('span', 'card__price', lens.price_usd != null ? `$${lens.price_usd}` : '');
+    const year = createEl('span', 'card__year', lens.release_year ?? '');
+    footer.append(price, year);
+
+    body.append(meta, title, renderLensSpecs(lens), footer);
+    li.append(media, body);
+
+    return li;
+};
 
 //Выгрузка камер
 
@@ -136,9 +197,10 @@ const loadCameras = async (append = false) => {
     if (append === true) params.offset = cameras.children.length;
     status.classList.remove('error');
     status.textContent = 'Загрузка, подождите';
+    const isLenses = mode === 'lenses';
     let responseCameras;
     try {
-        responseCameras = await getCameras(params);
+        responseCameras = isLenses ? await getLenses(params) : await getCameras(params);
     } catch (error) {
         status.textContent = error.message;
         status.classList.add('error');
@@ -146,7 +208,7 @@ const loadCameras = async (append = false) => {
     }
     if (append !== true) cameras.replaceChildren();
     for (const dataCamera of responseCameras.data) {
-        const render = renderCard(dataCamera);
+        const render = isLenses ? renderLens(dataCamera) : renderCard(dataCamera);
 
         if (cameras.children.length === 0 && scenatioTap !== undefined) {
         render.classList.add('card--top');
@@ -159,7 +221,12 @@ const loadCameras = async (append = false) => {
 
     nextCamersBtn.hidden = (cameras.children.length >= responseCameras.meta.total);
 
-    if (selectedUseCaseName !== undefined) resultsTitle.textContent = `${selectedUseCaseName} · камер: ${responseCameras.meta.total}`;
+    const noun = isLenses ? 'объективов' : 'камер';
+    if (selectedUseCaseName !== undefined) {
+        resultsTitle.textContent = `${selectedUseCaseName} · ${noun}: ${responseCameras.meta.total}`;
+    } else {
+        resultsTitle.textContent = isLenses ? 'Все объективы' : 'Все камеры';
+    }
     
 };
 
@@ -174,7 +241,7 @@ const loadCases = async () => {
 
 const loadMounts = async () => {
     const params = getFilters();
-    const facets = await getCameraFacets(params);
+    const facets = mode === 'lenses' ? await getLensFacets(params) : await getCameraFacets(params);
     if (priceReady === false) initPrice(facets.data.price);
     mountOptions.replaceChildren();
     for (const mount of facets.data.mounts) {
@@ -215,11 +282,40 @@ useCasesList.addEventListener("click", (event) => {
     
 });
 
+containerBtn.addEventListener("click", (event) => {
+    const tab = event.target.closest('.tab');
+    if (tab !== null && tab.dataset.mode !== mode) {
+        mode = tab.dataset.mode;
+
+
+        const all = containerBtn.querySelectorAll('.tab');
+        for (const one of all) {
+            one.setAttribute('aria-pressed', 'false');
+        }
+
+        tab.setAttribute('aria-pressed', 'true');
+
+        sectionCatalog.dataset.mode = mode;
+
+        filters.reset();
+        priceReady = false;
+        loadCameras();
+        loadMounts();
+    }
+});
+
 const getFilters = () => {
     const formData = new FormData(filters);
     const params = Object.fromEntries(formData);
-    params.sensor = formData.getAll('sensor');
-    params.type = formData.getAll('type');
+    if (mode === 'lenses') {
+        params.kind = formData.getAll('kind');
+        delete params.sensor;
+        delete params.type;
+    } else {
+        params.sensor = formData.getAll('sensor');
+        params.type = formData.getAll('type');
+        delete params.kind;
+    }
     params.mount = formData.getAll('mount');
     params.use_case = scenatioTap;
 

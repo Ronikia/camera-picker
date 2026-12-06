@@ -473,6 +473,43 @@ body {
 
 .results__header { margin-bottom: 16px; }
 
+/* Переключатель «Камеры | Объективы» — сегменты, выбранный: aria-pressed="true" */
+.tabs {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    margin-bottom: 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+}
+
+.tab {
+    padding: 7px 18px;
+    color: var(--muted);
+    background: none;
+    border: 0;
+    border-radius: 999px;
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.tab:hover { color: var(--text); }
+.tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.tab[aria-pressed="true"] {
+    color: var(--on-dark);
+    background: var(--dark);
+}
+
+/* Фильтры только для одного режима каталога */
+.catalog[data-mode="lenses"] [data-only="cameras"],
+.catalog[data-mode="cameras"] [data-only="lenses"] {
+    display: none;
+}
+
 .results__title {
     margin: 0 0 2px;
     font-size: 1.6rem;
@@ -521,6 +558,9 @@ body {
     background-size: contain;
     background-repeat: no-repeat;
 }
+
+/* Карточка объектива — та же разметка, другая иллюстрация */
+.card--lens .card__media { background-image: url("/img/lens.svg"); }
 
 .card__badge {
     position: absolute;

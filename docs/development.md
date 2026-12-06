@@ -80,6 +80,46 @@ curl 'http://localhost:8000/api/cameras?type=mirrorless&sensor=full_frame'
 показывает, сколько камер будет, если отметить и его. В `mounts` перечислены все байонеты, у которых есть камеры,
 даже если сейчас у них 0. Порядок постоянный. `price` — диапазон цен без учёта бюджета, для границ слайдера.
 
+### `GET /api/lenses`
+
+| Параметр | Пример | |
+|---|---|---|
+| `use_case` | `portrait` | только объективы, подходящие сценарию (≥ 60%), по убыванию соответствия |
+| `brand` | `sigma` | слаг бренда |
+| `mount` | `sony-e,canon-rf` | слаги байонетов через запятую (любой из) |
+| `kind` | `prime` | `prime` (фикс) \| `zoom`, через запятую |
+| `price_min`, `price_max` | `200`, `1500` | бюджет в USD |
+| `limit`, `offset` | `20`, `40` | пагинация, `limit` ≤ 100 |
+
+Ответ того же вида, что у камер. Поля объектива:
+
+```json
+{ "slug": "fe-85mm-f1-8", "model": "FE 85mm F1.8",
+  "brand": { "slug": "sony", "name": "Sony" }, "mount": { "slug": "sony-e", "name": "Sony E" },
+  "designed_for_format": { "code": "full_frame", "name": "Полный кадр" },
+  "kind": "prime", "focal_equiv_min_mm": 85, "focal_equiv_max_mm": 85,
+  "focal_min_mm": 85.0, "focal_max_mm": 85.0, "aperture_wide": 1.8, "aperture_tele": 1.8,
+  "autofocus": true, "stabilization": false, "weather_sealed": true,
+  "min_focus_m": 0.8, "max_magnification": 0.13, "filter_mm": 67.0,
+  "weight_g": 371, "price_usd": 599, "release_year": 2017, "verified": false, "match": 96 }
+```
+
+`focal_equiv_*` — эквивалентное фокусное на полном кадре (фокусное × кроп формата, под который сделан объектив).
+`match` считает `src/Scoring/LensMatcher.php`: главное — попадание эквивалентного фокусного в диапазон сценария
+(`FOCAL_RANGES`), дальше светосила, стабилизация, вес, увеличение (для макро).
+
+### `GET /api/lenses/facets`
+
+Те же параметры фильтров, что у `/api/lenses`; правила счётчиков как у камер:
+
+```json
+{ "data": {
+    "mounts": [ { "slug": "sony-e", "name": "Sony E", "count": 14 } ],
+    "kinds":  [ { "code": "prime", "name": "Фикс", "count": 26 }, { "code": "zoom", "name": "Зум", "count": 35 } ],
+    "price":  { "min": 125, "max": 4995 }
+} }
+```
+
 Разметка для элементов, которые создаёт JS, описана в [frontend-markup.md](frontend-markup.md).
 
 ## Импорт данных
@@ -98,7 +138,7 @@ php scripts/import.php --force data/import/      # перезаписать и v
 composer migrate              # применить новые миграции
 composer migrate -- --status  # какие миграции применены
 composer seed                 # загрузить database/seeds/
-php scripts/recalc-match.php  # пересчитать проценты соответствия (после правки весов)
+php scripts/recalc-match.php  # пересчитать проценты соответствия камер и объективов (после правки весов)
 composer test                 # тесты PHPUnit
 PGPASSWORD=dev_password psql -h 127.0.0.1 -U camera_catalog camera_catalog   # консоль БД
 ```

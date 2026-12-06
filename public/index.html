@@ -38,7 +38,8 @@
     </section>
 
     <!-- Каталог: фильтры слева, результаты справа -->
-    <section id="catalog" class="catalog">
+    <!-- data-mode: cameras | lenses — переключает JS; CSS по нему прячет фильтры с data-only -->
+    <section id="catalog" class="catalog" data-mode="cameras">
         <aside class="panel filters-panel">
             <div class="panel__head">
                 <h2 class="panel__title">Фильтры</h2>
@@ -55,7 +56,7 @@
                     <div id="mount-options" class="check-list"></div>
                 </fieldset>
 
-                <fieldset class="filter-group">
+                <fieldset class="filter-group" data-only="cameras">
                     <legend class="field__label">Сенсор</legend>
                     <div class="pills">
                         <label class="pill"><input type="checkbox" name="sensor" value="full_frame"><span>Полный кадр</span></label>
@@ -66,13 +67,21 @@
                     </div>
                 </fieldset>
 
-                <fieldset class="filter-group">
+                <fieldset class="filter-group" data-only="cameras">
                     <legend class="field__label">Тип</legend>
                     <div class="pills">
                         <label class="pill"><input type="checkbox" name="type" value="mirrorless"><span>Беззеркальная</span></label>
                         <label class="pill"><input type="checkbox" name="type" value="dslr"><span>Зеркальная</span></label>
                         <label class="pill"><input type="checkbox" name="type" value="rangefinder"><span>Дальномерная</span></label>
                         <label class="pill"><input type="checkbox" name="type" value="compact"><span>Компакт</span></label>
+                    </div>
+                </fieldset>
+
+                <fieldset class="filter-group" data-only="lenses">
+                    <legend class="field__label">Вид</legend>
+                    <div class="pills">
+                        <label class="pill"><input type="checkbox" name="kind" value="prime"><span>Фикс</span></label>
+                        <label class="pill"><input type="checkbox" name="kind" value="zoom"><span>Зум</span></label>
                     </div>
                 </fieldset>
 
@@ -90,13 +99,18 @@
 
         <div class="results">
             <header class="results__header">
+                <!-- Переключатель «Камеры | Объективы»: выбранная кнопка — aria-pressed="true" -->
+                <div id="catalog-tabs" class="tabs" role="group" aria-label="Что показывать">
+                    <button type="button" class="tab" data-mode="cameras" aria-pressed="true">Камеры</button>
+                    <button type="button" class="tab" data-mode="lenses" aria-pressed="false">Объективы</button>
+                </div>
                 <h2 id="results-title" class="results__title">Все камеры</h2>
                 <p id="status" class="status" role="status" aria-live="polite"></p>
             </header>
 
             <!-- Карточки камер создаёт JS (разметка — docs/frontend-markup.md) -->
             <ul id="cameras" class="cards"></ul>
-            <button id="nextCamersBtn" class="load-more" type="button">Загрузить ещё камеры</button>
+            <button id="nextCamersBtn" class="load-more" type="button">Показать ещё</button>
         </div>
     </section>
 </main>

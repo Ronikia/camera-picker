@@ -23,12 +23,14 @@ if (PHP_SAPI === 'cli-server') {
 require __DIR__ . '/../config/bootstrap.php';
 
 use App\Controller\CameraController;
+use App\Controller\LensController;
 use App\Controller\UseCaseController;
 use App\Database;
 use App\Http\HttpException;
 use App\Http\JsonResponse;
 use App\Http\Router;
 use App\Repository\CameraRepository;
+use App\Repository\LensRepository;
 use App\Repository\UseCaseRepository;
 
 $debug = filter_var($_ENV['APP_DEBUG'] ?? false, FILTER_VALIDATE_BOOL);
@@ -46,7 +48,17 @@ try {
         new UseCaseRepository(Database::connection()),
     ))->facets($query));
 
-    $router->get('/api/use-cases', static fn (): JsonResponse =>
+    $router->get('/api/lenses', static fn (array $query): JsonResponse => (new LensController(
+        new LensRepository(Database::connection()),
+        new UseCaseRepository(Database::connection()),
+    ))->index($query));
+
+    $router->get('/api/lenses/facets', static fn (array $query): JsonResponse => (new LensController(
+        new LensRepository(Database::connection()),
+        new UseCaseRepository(Database::connection()),
+    ))->facets($query));
+
+    $router->get('/api/use-cases',static fn (): JsonResponse =>
         (new UseCaseController(new UseCaseRepository(Database::connection())))->index());
 
     $response = $router->dispatch($_SERVER['REQUEST_METHOD'] ?? 'GET', $path, $_GET);

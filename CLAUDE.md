@@ -22,11 +22,11 @@
 ```
 public/              веб-корень: index.php (фронт-контроллер и router для php -S), index.html, css/, js/, img/
 src/Database.php     единственное место создания PDO
-src/Http/            Router, JsonResponse, HttpException (ошибки 4xx, которые можно показать клиенту)
+src/Http/            Router, JsonResponse, HttpException (ошибки 4xx для клиента), QueryParams (валидация query)
 src/Controller/      разбор и валидация параметров запроса → вызов репозитория → JsonResponse
 src/Repository/      весь SQL; NUMERIC из PDO приводить к float при выдаче
 src/Import/          SchemaValidator (JSON Schema) + CatalogImporter (смысловые проверки, upsert)
-src/Scoring/         CameraMatcher (процент соответствия сценарию) + MatchRecalculator (пишет в БД)
+src/Scoring/         CameraMatcher, LensMatcher (процент соответствия сценарию) + MatchRecalculator (пишет в БД)
 config/bootstrap.php автозагрузка + .env; подключается вебом и всеми скриптами
 database/migrations/ NNN_name.sql, применяются по порядку имён скриптом scripts/migrate.php
 database/seeds/      тестовые данные в формате импорта
@@ -45,7 +45,7 @@ composer migrate                        # применить новые мигр
 composer migrate -- --status
 composer seed                           # загрузить database/seeds/
 php scripts/import.php [--dry-run] [--force] <file|dir> ...
-php scripts/recalc-match.php            # после правки весов в CameraMatcher
+php scripts/recalc-match.php            # после правки весов в CameraMatcher / LensMatcher
 composer test
 PGPASSWORD=dev_password psql -h 127.0.0.1 -U camera_catalog camera_catalog   # консоль БД
 ```
@@ -59,6 +59,8 @@ PGPASSWORD=dev_password psql -h 127.0.0.1 -U camera_catalog camera_catalog   # �
   без оценки ИИ — только характеристики. Строка есть для каждой пары камера × сценарий (`score` может быть NULL).
   Пересчёт: `MatchRecalculator` — автоматически в import.php (та же транзакция) и `scripts/recalc-match.php`.
   «Подходит сценарию» = `match >= CameraMatcher::RELEVANT_MIN` (60).
+- `lens_use_cases.match` — то же для объективов (`LensMatcher`, порог `LensMatcher::RELEVANT_MIN`);
+  главный фактор — эквивалентное фокусное (фокусное × кроп `designed_for_format`).
 
 - Естественные ключи: brand/mount/use_case — `slug`; camera — `(brand_id, slug)`; lens — `(brand_id, mount_id, slug)`.
 - `body_type`: mirrorless | dslr | rangefinder | compact. У компакта `mount_id IS NULL` (CHECK). `system_type` байонета должен совпадать с `body_type` камеры (проверяет импорт).

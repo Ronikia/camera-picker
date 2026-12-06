@@ -83,7 +83,7 @@ foreach ($files as $file) {
     try {
         $stats = $importer->import($data, $force);
         // Проценты соответствия зависят от характеристик и оценок ИИ — пересчитываем в той же транзакции
-        if (isset($data['cameras'])) {
+        if (isset($data['cameras']) || isset($data['lenses'])) {
             $recalculator->recalculate();
         }
         $dryRun ? $pdo->rollBack() : $pdo->commit();

@@ -46,6 +46,35 @@ export function getCameraFacets(filters = {}, signal) {
 }
 
 /**
+ * Список объективов.
+ *
+ * @param {Object} [filters] { use_case, brand, mount, kind, price_min, price_max, limit, offset }
+ *        mount, kind — строка или массив строк; kind: 'prime' (фикс) | 'zoom'
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{data: Array<Object>, meta: {total: number, limit: number, offset: number}}>}
+ *          у объектива есть match (null без use_case), kind, focal_equiv_min_mm / focal_equiv_max_mm
+ */
+export function getLenses(filters = {}, signal) {
+    return request('/api/lenses', filters, signal);
+}
+
+/**
+ * Счётчики для панели фильтров объективов — те же фильтры, что getLenses.
+ *
+ * @param {Object} [filters]
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{data: {
+ *     mounts: Array<{slug: string, name: string, count: number}>,
+ *     kinds:  Array<{code: string, name: string, count: number}>,
+ *     price:  {min: ?number, max: ?number}
+ * }}>}
+ */
+export function getLensFacets(filters = {}, signal) {
+    const { limit, offset, ...rest } = filters;
+    return request('/api/lenses/facets', rest, signal);
+}
+
+/**
  * GET-запрос к API: параметры → query string, ответ → JSON, ошибка API → Error.
  */
 async function request(path, params, signal) {

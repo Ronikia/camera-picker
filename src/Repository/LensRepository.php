@@ -1,0 +1,271 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Repository;
+
+use App\Scoring\LensMatcher;
+use PDO;
+
+/**
+ * Фильтры (значения уже провалидированы контроллером):
+ *   brand?: string, use_case?: string,
+ *   mounts?: list<string>, kinds?: list<string> (prime | zoom) — несколько значений = ИЛИ,
+ *   price_min?: int, price_max?: int — объективы без цены при заданном бюджете не попадают.
+ * Разные фильтры объединяются через И.
+ *
+ * @phpstan-type Filters array{brand?: string, use_case?: string, mounts?: list<string>, kinds?: list<string>,
+ *                             price_min?: int, price_max?: int}
+ */
+final class LensRepository
+{
+    /** NUMERIC приходит из PDO строкой — приводим к числу для JSON */
+    private const FLOAT_COLUMNS = [
+        'focal_min_mm', 'focal_max_mm', 'aperture_wide', 'aperture_tele',
+        'min_focus_m', 'max_magnification', 'filter_mm',
+    ];
+
+    /** Фикс — одно фокусное, зум — диапазон. Условия SQL — только отсюда */
+    public const KINDS = [
+        'prime' => ['name' => 'Фикс', 'sql' => 'l.focal_min_mm = l.focal_max_mm'],
+        'zoom'  => ['name' => 'Зум',  'sql' => 'l.focal_min_mm < l.focal_max_mm'],
+    ];
+
+    public function __construct(private readonly PDO $pdo)
+    {
+    }
+
+    /**
+     * @param Filters $filters
+     * @return array{items: list<array<string, mixed>>, total: int}
+     */
+    public function search(array $filters, int $limit, int $offset): array
+    {
+        [$from, $params] = $this->filteredFrom($filters);
+
+        $match = isset($filters['use_case']) ? 'lu.match' : 'NULL';
+        $order = isset($filters['use_case'])
+            ? 'lu.match DESC, b.name, l.model, l.id'
+            : 'b.name, l.model, l.id';
+
+        $count = $this->pdo->prepare("SELECT count(*) {$from}");
+        $this->bindAll($count, $params);
+        $count->execute();
+        $total = (int) $count->fetchColumn();
+
+        $stmt = $this->pdo->prepare(
+            "SELECT l.slug, l.model,
+                    b.slug AS brand_slug, b.name AS brand_name,
+                    m.slug AS mount_slug, m.name AS mount_name,
+                    l.designed_for_format, sf.name AS format_name, sf.crop_factor,
+                    l.focal_min_mm, l.focal_max_mm, l.aperture_wide, l.aperture_tele,
+                    l.autofocus, l.stabilization, l.weather_sealed, l.min_focus_m, l.max_magnification,
+                    l.filter_mm, l.weight_g, l.price_usd, l.release_year, l.verified, {$match} AS match
+             {$from}
+             ORDER BY {$order}
+             LIMIT :limit OFFSET :offset"
+        );
+        $this->bindAll($stmt, $params);
+        $stmt->bindValue(':limit', $limit, PDO::PARAM_INT);
+        $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
+        $stmt->execute();
+
+        $items = array_map($this->mapRow(...), $stmt->fetchAll());
+
+        return ['items' => $items, 'total' => $total];
+    }
+
+    /**
+     * Счётчики для панели фильтров: каждая группа — с учётом всех ОСТАЛЬНЫХ фильтров, без своего.
+     *
+     * @param Filters $filters
+     * @return array{
+     *     mounts: list<array{slug: string, name: string, count: int}>,
+     *     kinds: list<array{code: string, name: string, count: int}>,
+     *     price: array{min: ?int, max: ?int}
+     * }
+     */
+    public function facets(array $filters): array
+    {
+        return [
+            'mounts' => $this->mountFacet($filters),
+            'kinds'  => $this->kindFacet($filters),
+            'price'  => $this->priceRange($filters),
+        ];
+    }
+
+    /**
+     * @param Filters $filters
+     * @return list<array{slug: string, name: string, count: int}>
+     */
+    private function mountFacet(array $filters): array
+    {
+        [$from, $params] = $this->filteredFrom($filters, exclude: 'mounts');
+
+        // Байонеты, у которых вообще есть объективы; порядок постоянный (по общему числу)
+        $stmt = $this->pdo->prepare(
+            "WITH filtered AS (SELECT l.id, l.mount_id {$from})
+             SELECT m.slug, m.name, count(f.id) AS count
+               FROM mounts m
+               JOIN (SELECT mount_id, count(*) AS total FROM lenses GROUP BY mount_id) t ON t.mount_id = m.id
+               LEFT JOIN filtered f ON f.mount_id = m.id
+              GROUP BY m.id, t.total
+              ORDER BY t.total DESC, m.name"
+        );
+        $this->bindAll($stmt, $params);
+        $stmt->execute();
+
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * @param Filters $filters
+     * @return list<array{code: string, name: string, count: int}>
+     */
+    private function kindFacet(array $filters): array
+    {
+        [$from, $params] = $this->filteredFrom($filters, exclude: 'kinds');
+
+        $columns = [];
+        foreach (self::KINDS as $code => $kind) {
+            $columns[] = "count(*) FILTER (WHERE {$kind['sql']}) AS {$code}";
+        }
+
+        $stmt = $this->pdo->prepare('SELECT ' . implode(', ', $columns) . " {$from}");
+        $this->bindAll($stmt, $params);
+        $stmt->execute();
+        $counts = $stmt->fetch();
+
+        $result = [];
+        foreach (self::KINDS as $code => $kind) {
+            $result[] = ['code' => $code, 'name' => $kind['name'], 'count' => (int) $counts[$code]];
+        }
+
+        return $result;
+    }
+
+    /**
+     * @param Filters $filters
+     * @return array{min: ?int, max: ?int}
+     */
+    private function priceRange(array $filters): array
+    {
+        [$from, $params] = $this->filteredFrom($filters, exclude: 'price');
+
+        $stmt = $this->pdo->prepare("SELECT min(l.price_usd), max(l.price_usd) {$from}");
+        $this->bindAll($stmt, $params);
+        $stmt->execute();
+        [$min, $max] = $stmt->fetch(PDO::FETCH_NUM);
+
+        return [
+            'min' => $min === null ? null : (int) $min,
+            'max' => $max === null ? null : (int) $max,
+        ];
+    }
+
+    /**
+     * FROM + JOIN + WHERE для выбранных фильтров.
+     * $exclude — группа фильтров, которую не применять (mounts | kinds | price), для счётчиков.
+     *
+     * @param Filters $filters
+     * @return array{0: string, 1: array<string, int|string>}
+     */
+    private function filteredFrom(array $filters, ?string $exclude = null): array
+    {
+        $join = '';
+        $where = [];
+        $params = [];
+
+        if (isset($filters['brand'])) {
+            $where[] = 'b.slug = :brand';
+            $params['brand'] = $filters['brand'];
+        }
+        if ($exclude !== 'mounts' && !empty($filters['mounts'])) {
+            $where[] = 'm.slug IN (' . $this->placeholders('mount', $filters['mounts'], $params) . ')';
+        }
+        if ($exclude !== 'kinds' && !empty($filters['kinds'])) {
+            $conditions = array_map(static fn (string $k): string => self::KINDS[$k]['sql'], $filters['kinds']);
+            $where[] = '(' . implode(' OR ', $conditions) . ')';
+        }
+        if ($exclude !== 'price' && isset($filters['price_min'])) {
+            $where[] = 'l.price_usd >= :price_min';
+            $params['price_min'] = $filters['price_min'];
+        }
+        if ($exclude !== 'price' && isset($filters['price_max'])) {
+            $where[] = 'l.price_usd <= :price_max';
+            $params['price_max'] = $filters['price_max'];
+        }
+        if (isset($filters['use_case'])) {
+            $join = ' JOIN lens_use_cases lu ON lu.lens_id = l.id
+                      JOIN use_cases u ON u.id = lu.use_case_id AND u.slug = :use_case';
+            $where[] = 'lu.match >= :min_match';
+            $params['use_case'] = $filters['use_case'];
+            $params['min_match'] = LensMatcher::RELEVANT_MIN;
+        }
+
+        $from = 'FROM lenses l
+                 JOIN brands b ON b.id = l.brand_id
+                 JOIN mounts m ON m.id = l.mount_id
+                 JOIN sensor_formats sf ON sf.code = l.designed_for_format'
+              . $join
+              . ($where === [] ? '' : ' WHERE ' . implode(' AND ', $where));
+
+        return [$from, $params];
+    }
+
+    /**
+     * Плейсхолдеры для IN (...): :mount0, :mount1, ... — значения добавляются в $params.
+     *
+     * @param list<string> $values
+     * @param array<string, int|string> $params
+     */
+    private function placeholders(string $prefix, array $values, array &$params): string
+    {
+        $names = [];
+        foreach (array_values($values) as $i => $value) {
+            $params["{$prefix}{$i}"] = $value;
+            $names[] = ":{$prefix}{$i}";
+        }
+
+        return implode(', ', $names);
+    }
+
+    /**
+     * @param array<string, int|string> $params
+     */
+    private function bindAll(\PDOStatement $stmt, array $params): void
+    {
+        foreach ($params as $name => $value) {
+            $stmt->bindValue(":{$name}", $value, is_int($value) ? PDO::PARAM_INT : PDO::PARAM_STR);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function mapRow(array $row): array
+    {
+        foreach (self::FLOAT_COLUMNS as $column) {
+            if ($row[$column] !== null) {
+                $row[$column] = (float) $row[$column];
+            }
+        }
+        $crop = (float) $row['crop_factor'];
+
+        return [
+            'slug'                => $row['slug'],
+            'model'               => $row['model'],
+            'brand'               => ['slug' => $row['brand_slug'], 'name' => $row['brand_name']],
+            'mount'               => ['slug' => $row['mount_slug'], 'name' => $row['mount_name']],
+            'designed_for_format' => ['code' => $row['designed_for_format'], 'name' => $row['format_name']],
+            'kind'                => $row['focal_min_mm'] === $row['focal_max_mm'] ? 'prime' : 'zoom',
+            // Эквивалентное фокусное (на полном кадре), округлённое до мм
+            'focal_equiv_min_mm'  => (int) round($row['focal_min_mm'] * $crop),
+            'focal_equiv_max_mm'  => (int) round($row['focal_max_mm'] * $crop),
+        ] + array_diff_key($row, array_flip([
+            'slug', 'model', 'brand_slug', 'brand_name', 'mount_slug', 'mount_name',
+            'designed_for_format', 'format_name', 'crop_factor',
+        ]));
+    }
+}
