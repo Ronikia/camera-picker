@@ -63,6 +63,23 @@ export function compareCameras(items, signal) {
 }
 
 /**
+ * Сравнение объективов (2–4 штуки), данные для таблицы.
+ *
+ * @param {string[]} items ключи 'бренд:байонет:slug', не больше 4: ['sony:sony-e:fe-85-f1-8', 'sigma:sony-e:85-f1-4-dg-dn']
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{
+ *     data: Array<Object>,   // объективы в порядке items; у каждого matches: { portrait: 87, ... }
+ *     meta: {
+ *         rows: Array<{key: string, label: string, unit: ?string, better: 'higher'|'lower'|null}>,
+ *         use_cases: Array<{slug: string, name: string}>
+ *     }
+ * }>}
+ */
+export function compareLenses(items, signal) {
+    return request('/api/lenses/compare', { items }, signal);
+}
+
+/**
  * Список объективов.
  *
  * @param {Object} [filters] { use_case, brand, mount, kind, camera, price_min, price_max, limit, offset }

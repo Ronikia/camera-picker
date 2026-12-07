@@ -256,7 +256,7 @@
 
 Сценарий: на карточках камер флажок «Сравнить» → внизу панель «Сравнение: 2 из 4 · Сравнить · Очистить» →
 по «Сравнить» окно с таблицей. Выбор хранится в JS и не сбрасывается при смене фильтров и сценария.
-Объективы пока не сравниваются — флажок только на карточках камер.
+Объективы сравниваются отдельно — см. «Сравнение объективов» ниже.
 
 ### Флажок на карточке камеры
 
@@ -338,3 +338,57 @@
   Да/нет — это `true`/`false`: для сравнения их удобно превратить в 1/0 (`Number(true)` → 1).
 - Строки сценариев — по `meta.use_cases`: значение `camera.matches[useCase.slug]` + «%», больше — лучше.
 - `compare-remove` («×» рисует CSS) — убрать камеру из сравнения; если осталась одна — окно можно закрыть.
+
+## Сравнение объективов
+
+Работает так же, как сравнение камер, но выбор и панель отдельные: выбранные камеры и объективы хранятся
+в разных списках, смена вкладки ни один не сбрасывает. Внизу показана панель только текущей вкладки.
+Максимум 4 объектива. Совместимость с камерой в таблице не показывается.
+
+### Флажок на карточке объектива
+
+Внутри `card__media`. Класс **`lens-compare-toggle`**, а не `compare-toggle`: оба списка рисуются в `#cameras`,
+и обработчик камер (`.compare-toggle input`) не должен ловить флажки объективов. Стили общие.
+
+```html
+<label class="lens-compare-toggle">
+    <input type="checkbox" data-lens="sony:sony-e:fe-85-f1-8">
+    <span>Сравнить</span>
+</label>
+```
+
+- `data-lens` — ключ `бренд:байонет:slug` (`${lens.brand.slug}:${lens.mount.slug}:${lens.slug}`):
+  slug объектива уникален только в этой тройке.
+- Выбрано 4 — остальные флажки `disabled`.
+
+### Панель и окно
+
+Отдельная разметка с теми же CSS-классами `compare-*`:
+
+```html
+<div id="lens-compare-bar" class="compare-bar" hidden>
+    Сравнение: <strong id="lens-compare-count">0</strong> из 4
+    <button id="lens-compare-open">Сравнить</button>
+    <button id="lens-compare-clear">Очистить</button>
+</div>
+
+<dialog id="lens-compare-dialog" class="compare-dialog">
+    ... <button id="lens-compare-close"> ...
+    <table id="lens-compare-table" class="compare-table"></table>
+</dialog>
+```
+
+- `hidden` ставит JS (есть выбранные объективы). Какую панель показывать, решает CSS по `data-mode` у `#catalog`
+  (`body:has(#catalog[data-mode="lenses"]) #compare-bar { display: none }` и наоборот).
+
+### Таблица
+
+Данные: `compareLenses(['sony:sony-e:fe-85-f1-8', ...])` → `GET /api/lenses/compare?items=...`.
+Структура как у камер (шапка с `compare-remove`, секции «Характеристики» и «Соответствие сценариям», `td.is-best`),
+`compare-remove` хранит ключ в `data-lens`. Особые строки `meta.rows`:
+
+- `designed_for_format`, `mount` — объекты, выводится `.name`.
+- `focal`, `focal_equiv` — составные: из `focal_min_mm`/`focal_max_mm` и `focal_equiv_min_mm`/`focal_equiv_max_mm`
+  («85 мм» у фикса, «24–70 мм» у зума); не сравниваются (`better: null`), без подсветки.
+- `aperture_wide` — «f/1.8» или «f/2.8–4» (пара wide/tele); лучшее считается по `aperture_wide`.
+- `autofocus`, `stabilization`, `weather_sealed` — «Да» / «Нет», для подсветки `true` = 1; `null` — «—».

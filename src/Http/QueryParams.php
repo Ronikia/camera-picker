@@ -125,6 +125,21 @@ final class QueryParams
         return [self::checkSlug($parts[0], $name), self::checkSlug($parts[1], $name)];
     }
 
+    /**
+     * Ключ объектива «бренд:байонет:slug» → [brand, mount, slug].
+     *
+     * @return array{0: string, 1: string, 2: string}
+     */
+    public static function checkLensKey(string $value, string $name): array
+    {
+        $parts = explode(':', $value);
+        if (count($parts) !== 3) {
+            throw new HttpException(400, "Parameter \"{$name}\" must look like \"brand:mount:slug\"");
+        }
+
+        return [self::checkSlug($parts[0], $name), self::checkSlug($parts[1], $name), self::checkSlug($parts[2], $name)];
+    }
+
     public static function checkSlug(string $value, string $name): string
     {
         if (strlen($value) > 128 || !preg_match(self::SLUG_PATTERN, $value)) {

@@ -1,4 +1,4 @@
-import { getCameras, getUseCases, getCameraFacets, getLenses, getLensFacets, compareCameras } from './api.js';
+import { getCameras, getUseCases, getCameraFacets, getLenses, getLensFacets, compareCameras, compareLenses } from './api.js';
 
 //Работа с DOM.
 //Формат данных и параметры API — docs/development.md.
@@ -29,11 +29,19 @@ const compareClear = document.getElementById('compare-clear');
 const compareDialog = document.getElementById('compare-dialog');
 const compareClose = document.getElementById('compare-close');
 const compareTable = document.getElementById('compare-table');
+const lensCompareBar = document.getElementById('lens-compare-bar');
+const lensCompareCount = document.getElementById('lens-compare-count');
+const lensCompareOpen = document.getElementById('lens-compare-open');
+const lensCompareClear = document.getElementById('lens-compare-clear');
+const lensCompareDialog = document.getElementById('lens-compare-dialog');
+const lensCompareClose = document.getElementById('lens-compare-close');
+const lensCompareTable = document.getElementById('lens-compare-table');
 
 
 const PAGE_SIZE = 10;
 const MAX_COMPARE = 4;
 const compareSelected = [];
+const lensCompareSelected = [];
 let scenatioTap;
 let mode = 'cameras';
 let selectedUseCaseName;
@@ -166,6 +174,18 @@ const renderMount = (mount, selected) => {
 
 //Рендер объектива
 
+const renderLensCompareToggle = (key) => {
+    const label = createEl('label', 'lens-compare-toggle');
+    const input = createEl('input');
+    input.type = 'checkbox';
+    input.dataset.lens = key;
+    input.checked = lensCompareSelected.includes(key);
+    input.disabled = !input.checked && lensCompareSelected.length >= MAX_COMPARE;
+
+    label.append(input, createEl('span', '', 'Сравнить'));
+    return label;
+};
+
 const formatFocal = (lens) => {
     if (lens.focal_min_mm === lens.focal_max_mm) {
         return `${lens.focal_min_mm} мм`;
@@ -227,6 +247,7 @@ const renderLens = (lens) => {
     if (lens.match != null) {
         media.append(createEl('span', 'card__badge', `${lens.match}% ${selectedUseCaseName}`));
     }
+    media.append(renderLensCompareToggle(`${lens.brand.slug}:${lens.mount.slug}:${lens.slug}`));
 
     const body = createEl('div', 'card__body');
     const meta = createEl('p', 'card__meta', `Объектив · ${lens.mount.name} · ${lens.designed_for_format.name}`);
@@ -724,6 +745,155 @@ compareTable.addEventListener('click', (event) => {
         compareDialog.close();
     } else {
         loadCompare();
+    }
+});
+
+
+//Сравнение объективов: панель и флажки
+const updateLensCompare = () => {
+    lensCompareBar.hidden = lensCompareSelected.length === 0;
+    lensCompareCount.textContent = lensCompareSelected.length;
+    lensCompareOpen.disabled = lensCompareSelected.length < 2;
+
+    for (const input of cameras.querySelectorAll('.lens-compare-toggle input')) {
+        input.checked = lensCompareSelected.includes(input.dataset.lens);
+        input.disabled = !input.checked && lensCompareSelected.length >= MAX_COMPARE;
+    }
+};
+
+const removeFromLensCompare = (key) => {
+    const index = lensCompareSelected.indexOf(key);
+    if (index !== -1) lensCompareSelected.splice(index, 1);
+};
+
+cameras.addEventListener('change', (event) => {
+    const input = event.target.closest('.lens-compare-toggle input');
+    if (input === null) return;
+
+    if (input.checked) {
+        lensCompareSelected.push(input.dataset.lens);
+    } else {
+        removeFromLensCompare(input.dataset.lens);
+    }
+    updateLensCompare();
+});
+
+lensCompareClear.addEventListener('click', () => {
+    lensCompareSelected.length = 0;
+    updateLensCompare();
+});
+
+
+//Сравнение объективов: значения в таблице
+const formatLensCompareValue = (row, lens) => {
+    if (row.key === 'focal') {
+        return lens.focal_min_mm == null ? '—' : formatFocal(lens);
+    }
+    if (row.key === 'focal_equiv') {
+        if (lens.focal_equiv_min_mm == null) return '—';
+        return formatFocal({ focal_min_mm: lens.focal_equiv_min_mm, focal_max_mm: lens.focal_equiv_max_mm });
+    }
+    if (row.key === 'aperture_wide') {
+        return lens.aperture_wide == null ? '—' : formatAperture(lens);
+    }
+
+    const value = lens[row.key];
+    if (value == null) return '—';
+    if (typeof value === 'boolean') return value ? 'Да' : 'Нет';
+    if (row.key === 'designed_for_format' || row.key === 'mount') return value.name;
+    if (row.unit === '$') return `$${value}`;
+    if (row.unit != null) return `${value} ${row.unit}`;
+    return String(value);
+};
+
+const lensCompareValue = (row, lens) => {
+    if (row.key === 'focal') return compareNumber(lens.focal_min_mm);
+    if (row.key === 'focal_equiv') return compareNumber(lens.focal_equiv_min_mm);
+    const value = lens[row.key];
+    if (typeof value === 'boolean') return Number(value);
+    if (typeof value === 'object' && value !== null) return null;
+    return compareNumber(value);
+};
+
+
+//Сравнение объективов: таблица
+const renderLensCompareTable = (response) => {
+    const list = response.data;
+    const columns = list.length + 1;
+
+    const thead = createEl('thead');
+    const headRow = createEl('tr');
+    const corner = createEl('th');
+    corner.scope = 'col';
+    headRow.append(corner);
+    for (const lens of list) {
+        const th = createEl('th', '', `${lens.brand.name} ${lens.model}`);
+        th.scope = 'col';
+        const remove = createEl('button', 'compare-remove');
+        remove.type = 'button';
+        remove.dataset.lens = `${lens.brand.slug}:${lens.mount.slug}:${lens.slug}`;
+        remove.setAttribute('aria-label', 'Убрать');
+        th.append(remove);
+        headRow.append(th);
+    }
+    thead.append(headRow);
+
+    const tbody = createEl('tbody');
+    tbody.append(renderCompareSection('Характеристики', columns));
+    for (const row of response.meta.rows) {
+        tbody.append(renderCompareRow(
+            row.label,
+            list.map((lens) => formatLensCompareValue(row, lens)),
+            list.map((lens) => lensCompareValue(row, lens)),
+            row.better,
+        ));
+    }
+
+    tbody.append(renderCompareSection('Соответствие сценариям', columns));
+    for (const useCase of response.meta.use_cases) {
+        const values = list.map((lens) => lens.matches[useCase.slug] ?? null);
+        tbody.append(renderCompareRow(
+            useCase.name,
+            values.map((value) => (value == null ? '—' : `${value}%`)),
+            values,
+            'higher',
+        ));
+    }
+
+    lensCompareTable.replaceChildren(thead, tbody);
+};
+
+const loadLensCompare = async () => {
+    lensCompareTable.replaceChildren(createEl('caption', '', 'Загрузка, подождите'));
+    try {
+        renderLensCompareTable(await compareLenses(lensCompareSelected));
+    } catch (error) {
+        lensCompareTable.replaceChildren(createEl('caption', '', error.message));
+    }
+};
+
+
+//Сравнение объективов: окно
+lensCompareOpen.addEventListener('click', () => {
+    lensCompareDialog.showModal();
+    loadLensCompare();
+});
+
+lensCompareClose.addEventListener('click', () => {
+    lensCompareDialog.close();
+});
+
+lensCompareTable.addEventListener('click', (event) => {
+    const remove = event.target.closest('.compare-remove');
+    if (remove === null) return;
+
+    removeFromLensCompare(remove.dataset.lens);
+    updateLensCompare();
+
+    if (lensCompareSelected.length < 2) {
+        lensCompareDialog.close();
+    } else {
+        loadLensCompare();
     }
 });
 

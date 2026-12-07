@@ -90,6 +90,82 @@ final class LensRepository
     }
 
     /**
+     * Объективы для таблицы сравнения в порядке $keys; у каждого matches: { use_case slug: 0..100 }.
+     * Неизвестные ключи пропускаются.
+     *
+     * @param list<array{0: string, 1: string, 2: string}> $keys [brand, mount, slug]
+     * @return list<array<string, mixed>>
+     */
+    public function findForComparison(array $keys): array
+    {
+        if ($keys === []) {
+            return [];
+        }
+
+        $params = [];
+        $triples = [];
+        foreach ($keys as $i => [$brand, $mount, $slug]) {
+            $triples[] = "(:brand{$i}, :mount{$i}, :slug{$i})";
+            $params["brand{$i}"] = $brand;
+            $params["mount{$i}"] = $mount;
+            $params["slug{$i}"] = $slug;
+        }
+
+        $stmt = $this->pdo->prepare(
+            'SELECT l.id, l.slug, l.model,
+                    b.slug AS brand_slug, b.name AS brand_name,
+                    m.slug AS mount_slug, m.name AS mount_name,
+                    l.designed_for_format, sf.name AS format_name, sf.crop_factor,
+                    l.focal_min_mm, l.focal_max_mm, l.aperture_wide, l.aperture_tele,
+                    l.autofocus, l.stabilization, l.weather_sealed, l.min_focus_m, l.max_magnification,
+                    l.filter_mm, l.weight_g, l.price_usd, l.release_year, l.verified, NULL AS match
+               FROM lenses l
+               JOIN brands b ON b.id = l.brand_id
+               JOIN mounts m ON m.id = l.mount_id
+               JOIN sensor_formats sf ON sf.code = l.designed_for_format
+              WHERE (b.slug, m.slug, l.slug) IN (' . implode(', ', $triples) . ')'
+        );
+        $this->bindAll($stmt, $params);
+        $stmt->execute();
+
+        // id => объектив; ключ «бренд:байонет:slug» => id — чтобы вернуть в порядке запроса
+        $byKey = [];
+        $lenses = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $id = (int) $row['id'];
+            unset($row['id']);
+            $lenses[$id] = $this->mapRow($row);
+            unset($lenses[$id]['match']); // вместо него matches по всем сценариям
+            $byKey["{$row['brand_slug']}:{$row['mount_slug']}:{$row['slug']}"] = $id;
+        }
+        if ($lenses === []) {
+            return [];
+        }
+
+        $matches = $this->pdo->prepare(
+            'SELECT lu.lens_id, u.slug, lu.match
+               FROM lens_use_cases lu
+               JOIN use_cases u ON u.id = lu.use_case_id
+              WHERE lu.lens_id = ANY (CAST(:ids AS int[]))
+              ORDER BY u.sort_order'
+        );
+        $matches->execute(['ids' => '{' . implode(',', array_keys($lenses)) . '}']);
+        foreach ($matches as $row) {
+            $lenses[$row['lens_id']]['matches'][$row['slug']] = (int) $row['match'];
+        }
+
+        $result = [];
+        foreach ($keys as [$brand, $mount, $slug]) {
+            $id = $byKey["{$brand}:{$mount}:{$slug}"] ?? null;
+            if ($id !== null) {
+                $result[] = $lenses[$id] + ['matches' => []];
+            }
+        }
+
+        return $result;
+    }
+
+    /**
      * Счётчики для панели фильтров: каждая группа — с учётом всех ОСТАЛЬНЫХ фильтров, без своего.
      *
      * @param Filters $filters

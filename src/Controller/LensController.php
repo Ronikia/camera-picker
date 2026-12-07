@@ -15,6 +15,31 @@ final class LensController
 {
     private const MAX_LIMIT = 100;
     private const MAX_PRICE = 1_000_000;
+    public const MAX_COMPARE = 4;
+
+    /**
+     * Строки таблицы сравнения: подпись, единица, какое значение лучше
+     * (higher | lower | null — не сравнивается). Для да/нет «higher» значит «да лучше».
+     * key — поле объекта объектива. Исключения: `focal` и `focal_equiv` — составные строки,
+     * отдельных полей в данных нет: фронтенд собирает их из focal_min_mm/focal_max_mm
+     * и focal_equiv_min_mm/focal_equiv_max_mm.
+     */
+    private const COMPARE_ROWS = [
+        ['key' => 'designed_for_format', 'label' => 'Формат',                     'unit' => null, 'better' => null],
+        ['key' => 'mount',               'label' => 'Байонет',                    'unit' => null, 'better' => null],
+        ['key' => 'focal',               'label' => 'Фокусное',                   'unit' => 'мм', 'better' => null],
+        ['key' => 'focal_equiv',         'label' => 'Экв. фокусное',              'unit' => 'мм', 'better' => null],
+        ['key' => 'aperture_wide',       'label' => 'Светосила',                  'unit' => null, 'better' => 'lower'],
+        ['key' => 'autofocus',           'label' => 'Автофокус',                  'unit' => null, 'better' => 'higher'],
+        ['key' => 'stabilization',       'label' => 'Стабилизация',               'unit' => null, 'better' => 'higher'],
+        ['key' => 'weather_sealed',      'label' => 'Защита от погоды',           'unit' => null, 'better' => 'higher'],
+        ['key' => 'min_focus_m',         'label' => 'Мин. дистанция фокусировки', 'unit' => 'м',  'better' => 'lower'],
+        ['key' => 'max_magnification',   'label' => 'Макс. увеличение',           'unit' => '×',  'better' => 'higher'],
+        ['key' => 'filter_mm',           'label' => 'Фильтр',                     'unit' => 'мм', 'better' => null],
+        ['key' => 'weight_g',            'label' => 'Вес',                        'unit' => 'г',  'better' => 'lower'],
+        ['key' => 'price_usd',           'label' => 'Цена',                       'unit' => '$',  'better' => 'lower'],
+        ['key' => 'release_year',        'label' => 'Год',                        'unit' => null, 'better' => null],
+    ];
 
     public function __construct(
         private readonly LensRepository $lenses,
@@ -63,6 +88,47 @@ final class LensController
     public function facets(array $query): JsonResponse
     {
         return new JsonResponse(['data' => $this->lenses->facets($this->filters(new QueryParams($query)))]);
+    }
+
+    /**
+     * GET /api/lenses/compare?items=sony:sony-e:fe-85-f1-8,sigma:sony-e:85-f1-4-dg-dn —
+     * до MAX_COMPARE объективов в порядке items, у каждого matches: { use_case slug: 0..100 }.
+     * В meta — строки таблицы и список сценариев.
+     *
+     * @param array<string, mixed> $query
+     */
+    public function compare(array $query): JsonResponse
+    {
+        $params = new QueryParams($query);
+        $items = $params->list('items');
+        if ($items === []) {
+            throw new HttpException(400, 'Parameter "items" is required');
+        }
+        if (count($items) > self::MAX_COMPARE) {
+            throw new HttpException(400, 'At most ' . self::MAX_COMPARE . ' lenses can be compared');
+        }
+
+        $keys = array_map(static fn (string $item): array => QueryParams::checkLensKey($item, 'items'), $items);
+        $lenses = $this->lenses->findForComparison($keys);
+
+        if (count($lenses) !== count($keys)) {
+            $found = array_map(
+                static fn (array $l): string => "{$l['brand']['slug']}:{$l['mount']['slug']}:{$l['slug']}",
+                $lenses,
+            );
+            $missing = array_values(array_diff($items, $found));
+            throw new HttpException(400, "Unknown lens \"{$missing[0]}\"");
+        }
+
+        $useCases = array_map(
+            static fn (array $u): array => ['slug' => $u['slug'], 'name' => $u['name']],
+            $this->useCases->all(),
+        );
+
+        return new JsonResponse([
+            'data' => $lenses,
+            'meta' => ['rows' => self::COMPARE_ROWS, 'use_cases' => $useCases],
+        ]);
     }
 
     /**

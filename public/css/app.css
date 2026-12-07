@@ -779,20 +779,20 @@ body {
 /* ---------------------------------------------------------------- сравнение */
 
 /* Флажок «Сравнить» в правом верхнем углу картинки карточки камеры */
-.compare-toggle {
+:is(.compare-toggle, .lens-compare-toggle) {
     position: absolute;
     top: 12px;
     right: 12px;
     cursor: pointer;
 }
 
-.compare-toggle input {
+:is(.compare-toggle, .lens-compare-toggle) input {
     position: absolute;
     opacity: 0;
     pointer-events: none;
 }
 
-.compare-toggle span {
+:is(.compare-toggle, .lens-compare-toggle) span {
     display: inline-block;
     padding: 5px 11px;
     color: var(--text);
@@ -803,19 +803,19 @@ body {
     font-weight: 600;
 }
 
-.compare-toggle:hover span { border-color: var(--text); }
-.compare-toggle input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+:is(.compare-toggle, .lens-compare-toggle):hover span { border-color: var(--text); }
+:is(.compare-toggle, .lens-compare-toggle) input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.compare-toggle input:checked + span {
+:is(.compare-toggle, .lens-compare-toggle) input:checked + span {
     color: var(--on-dark);
     background: var(--accent);
     border-color: var(--accent);
 }
 
-.compare-toggle input:checked + span::before { content: "✓ "; }
+:is(.compare-toggle, .lens-compare-toggle) input:checked + span::before { content: "✓ "; }
 
 /* Уже выбрано 4 — остальные флажки JS делает disabled */
-.compare-toggle input:disabled + span { opacity: 0.45; cursor: not-allowed; }
+:is(.compare-toggle, .lens-compare-toggle) input:disabled + span { opacity: 0.45; cursor: not-allowed; }
 
 /* Панель внизу экрана */
 .compare-bar {
@@ -835,6 +835,10 @@ body {
 }
 
 .compare-bar[hidden] { display: none; }
+
+/* Панель текущей вкладки: камерная — только в режиме камер, объективная — только в режиме объективов */
+body:has(#catalog[data-mode="lenses"]) #compare-bar,
+body:has(#catalog[data-mode="cameras"]) #lens-compare-bar { display: none; }
 .compare-bar__text { font-size: 0.9rem; }
 
 .compare-bar__open,

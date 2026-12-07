@@ -138,5 +138,22 @@
         <table id="compare-table" class="compare-table"></table>
     </div>
 </dialog>
+
+<!-- Панель сравнения объективов: те же стили; видна только в режиме объективов (CSS по data-mode у #catalog) -->
+<div id="lens-compare-bar" class="compare-bar" hidden>
+    <span class="compare-bar__text">Сравнение: <strong id="lens-compare-count">0</strong> из 4</span>
+    <button id="lens-compare-open" class="compare-bar__open" type="button">Сравнить</button>
+    <button id="lens-compare-clear" class="compare-bar__clear" type="button">Очистить</button>
+</div>
+
+<dialog id="lens-compare-dialog" class="compare-dialog" aria-labelledby="lens-compare-title">
+    <div class="compare-dialog__head">
+        <h2 id="lens-compare-title" class="compare-dialog__title">Сравнение объективов</h2>
+        <button id="lens-compare-close" class="compare-dialog__close" type="button" aria-label="Закрыть"></button>
+    </div>
+    <div class="compare-dialog__body">
+        <table id="lens-compare-table" class="compare-table"></table>
+    </div>
+</dialog>
 </body>
 </html>

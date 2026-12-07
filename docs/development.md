@@ -160,6 +160,26 @@ curl 'http://localhost:8000/api/cameras?type=mirrorless&sensor=full_frame'
 } }
 ```
 
+### `GET /api/lenses/compare`
+
+`items` — ключи объективов `бренд:байонет:slug` через запятую, от 1 до 4:
+`?items=canon:canon-ef:ef-50mm-f1-8-stm,canon:canon-ef:ef-24-70mm-f2-8l-ii-usm` (slug уникален только в паре с брендом и байонетом).
+Объективы приходят в порядке `items`; неизвестный объектив → 400 `Unknown lens "<key>"`.
+
+```json
+{ "data": [ { "slug": "ef-50mm-f1-8-stm", "...": "те же поля, что в /api/lenses (compatibility = null), без match",
+              "matches": { "portrait": 87, "landscape": 40 } } ],
+  "meta": {
+    "rows": [ { "key": "weight_g", "label": "Вес", "unit": "г", "better": "lower" } ],
+    "use_cases": [ { "slug": "portrait", "name": "Портрет" } ]
+  } }
+```
+
+Строки `focal` и `focal_equiv` в `meta.rows` составные: отдельных полей в данных нет, диапазон собирается из
+`focal_min_mm`/`focal_max_mm` и `focal_equiv_min_mm`/`focal_equiv_max_mm`.
+
+`rows` и `better` работают как у камер, `key` — поле объектива; полный список — `LensController::COMPARE_ROWS`.
+
 Разметка для элементов, которые создаёт JS, описана в [frontend-markup.md](frontend-markup.md).
 
 ## Импорт данных
