@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repository;
 
+use App\Scoring\LensFit;
 use App\Scoring\LensMatcher;
 use PDO;
 
@@ -317,36 +318,106 @@ final class LensRepository
     }
 
     /**
-     * Как объектив работает на камере:
-     *  - crop_mode: объектив рассчитан на меньший кадр, чем матрица (APS-C объектив на полном кадре) —
-     *    камера снимает с обрезкой, megapixels_on_camera — сколько мегапикселей остаётся;
-     *  - focal_on_camera_*: эквивалентное фокусное на этой камере (кроп = больший из кропа камеры и объектива).
-     *
-     * @param array<string, mixed> $row    строка объектива (NUMERIC уже приведены к float)
-     * @param array<string, mixed> $camera
-     * @return array<string, mixed>
+     * @return list<string> байонеты камер, которые принимают объектив с байонетом $lensMount
      */
-    private function compatibility(array $row, array $camera): array
+    public static function cameraMountsFor(string $lensMount): array
     {
-        $lensCrop = (float) $row['crop_factor'];
-        $cameraCrop = $camera['crop_factor'];
-        $cropMode = $lensCrop > $cameraCrop;
-        $effectiveCrop = max($lensCrop, $cameraCrop);
+        $result = [$lensMount];
+        foreach (self::EXTRA_LENS_MOUNTS as $cameraMount => $lensMounts) {
+            if (in_array($lensMount, $lensMounts, true)) {
+                $result[] = $cameraMount;
+            }
+        }
 
-        $megapixels = null;
-        if ($camera['megapixels'] !== null) {
-            $megapixels = $cropMode
-                ? round($camera['megapixels'] * ($cameraCrop / $lensCrop) ** 2, 1)
-                : $camera['megapixels'];
+        return $result;
+    }
+
+    /**
+     * Объектив для подбора камер: байонет, кроп формата, фокусное.
+     *
+     * @return array{slug: string, model: string, brand: array{slug: string, name: string},
+     *               mount: array{slug: string, name: string}, crop_factor: float,
+     *               focal_min_mm: float, focal_max_mm: float}|null
+     */
+    public function findForCompatibility(string $brand, string $mount, string $slug): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT l.slug, l.model, b.slug AS brand_slug, b.name AS brand_name,
+                    m.slug AS mount_slug, m.name AS mount_name, sf.crop_factor,
+                    l.focal_min_mm, l.focal_max_mm
+               FROM lenses l
+               JOIN brands b ON b.id = l.brand_id
+               JOIN mounts m ON m.id = l.mount_id
+               JOIN sensor_formats sf ON sf.code = l.designed_for_format
+              WHERE b.slug = :brand AND m.slug = :mount AND l.slug = :slug'
+        );
+        $stmt->execute(['brand' => $brand, 'mount' => $mount, 'slug' => $slug]);
+        $row = $stmt->fetch();
+        if ($row === false) {
+            return null;
         }
 
         return [
-            'via'                    => 'native',
-            'crop_mode'              => $cropMode,
-            'megapixels_on_camera'   => $megapixels,
-            'focal_on_camera_min_mm' => (int) round($row['focal_min_mm'] * $effectiveCrop),
-            'focal_on_camera_max_mm' => (int) round($row['focal_max_mm'] * $effectiveCrop),
+            'slug'         => $row['slug'],
+            'model'        => $row['model'],
+            'brand'        => ['slug' => $row['brand_slug'], 'name' => $row['brand_name']],
+            'mount'        => ['slug' => $row['mount_slug'], 'name' => $row['mount_name']],
+            'crop_factor'  => (float) $row['crop_factor'],
+            'focal_min_mm' => (float) $row['focal_min_mm'],
+            'focal_max_mm' => (float) $row['focal_max_mm'],
         ];
+    }
+
+    /**
+     * Полная карточка объектива для страницы: поля как в списке (без match) + описание, источник,
+     * дата обновления и проценты по всем сценариям.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findDetail(string $brand, string $mount, string $slug): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT l.id, l.slug, l.model,
+                    b.slug AS brand_slug, b.name AS brand_name,
+                    m.slug AS mount_slug, m.name AS mount_name,
+                    l.designed_for_format, sf.name AS format_name, sf.crop_factor,
+                    l.focal_min_mm, l.focal_max_mm, l.aperture_wide, l.aperture_tele,
+                    l.autofocus, l.stabilization, l.weather_sealed, l.min_focus_m, l.max_magnification,
+                    l.filter_mm, l.weight_g, l.price_usd, l.release_year, l.verified, NULL AS match,
+                    l.description, l.source_url, l.updated_at
+               FROM lenses l
+               JOIN brands b ON b.id = l.brand_id
+               JOIN mounts m ON m.id = l.mount_id
+               JOIN sensor_formats sf ON sf.code = l.designed_for_format
+              WHERE b.slug = :brand AND m.slug = :mount AND l.slug = :slug'
+        );
+        $stmt->execute(['brand' => $brand, 'mount' => $mount, 'slug' => $slug]);
+        $row = $stmt->fetch();
+        if ($row === false) {
+            return null;
+        }
+
+        $id = (int) $row['id'];
+        unset($row['id']);
+        $row['updated_at'] = (new \DateTimeImmutable($row['updated_at']))->format(\DATE_ATOM);
+        $lens = $this->mapRow($row);
+        unset($lens['match']);
+
+        $useCases = $this->pdo->prepare(
+            'SELECT u.slug, u.name, COALESCE(lu.match, 0) AS match, lu.score
+               FROM use_cases u
+               LEFT JOIN lens_use_cases lu ON lu.use_case_id = u.id AND lu.lens_id = :id
+              ORDER BY u.sort_order'
+        );
+        $useCases->execute(['id' => $id]);
+        $lens['use_cases'] = array_map(static fn (array $r): array => [
+            'slug'  => $r['slug'],
+            'name'  => $r['name'],
+            'match' => (int) $r['match'],
+            'score' => $r['score'] === null ? null : (int) $r['score'],
+        ], $useCases->fetchAll());
+
+        return $lens;
     }
 
     /**
@@ -400,7 +471,13 @@ final class LensRepository
             // Эквивалентное фокусное (на полном кадре), округлённое до мм
             'focal_equiv_min_mm'  => (int) round($row['focal_min_mm'] * $crop),
             'focal_equiv_max_mm'  => (int) round($row['focal_max_mm'] * $crop),
-            'compatibility'       => $camera === null ? null : $this->compatibility($row, $camera),
+            'compatibility'       => $camera === null ? null : LensFit::calculate(
+                (float) $row['crop_factor'],
+                $camera['crop_factor'],
+                $camera['megapixels'],
+                $row['focal_min_mm'],
+                $row['focal_max_mm'],
+            ),
         ] + array_diff_key($row, array_flip([
             'slug', 'model', 'brand_slug', 'brand_name', 'mount_slug', 'mount_name',
             'designed_for_format', 'format_name', 'crop_factor',

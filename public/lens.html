@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Объектив — Подбор</title>
+    <link rel="stylesheet" href="/css/app.css">
+    <script type="module" src="/js/lens-page.js"></script>
+</head>
+<body>
+<header class="topbar">
+    <div class="topbar__inner">
+        <a class="logo" href="/">
+            <span class="logo__mark" aria-hidden="true"></span>
+            Подбор
+        </a>
+        <nav class="topnav" aria-label="Разделы">
+            <a href="/#scenarios">Сценарии</a>
+            <a href="/#catalog">Камеры</a>
+        </nav>
+    </div>
+</header>
+
+<main class="page detail-page">
+    <p id="detail-status" class="detail-status" role="status">Загрузка…</p>
+
+    <!-- Всё содержимое заполняет JS -->
+    <article id="detail" hidden>
+        <a class="detail__back" href="/#catalog">← В каталог</a>
+        <p id="detail-kind" class="kicker"></p>
+        <h1 id="detail-title" class="detail__title"></h1>
+
+        <div class="detail__grid">
+            <div class="detail__main">
+                <section class="panel detail__block">
+                    <h2 class="detail__h">Характеристики</h2>
+                    <div id="detail-specs" class="spec-groups"></div>
+                </section>
+
+                <section id="detail-description" class="panel detail__block">
+                    <h2 class="detail__h">Описание</h2>
+                </section>
+
+                <section id="detail-related" class="panel detail__block" hidden>
+                    <h2 class="detail__h">Совместимые камеры <span id="detail-related-count" class="detail__count"></span></h2>
+                    <ul id="detail-related-list" class="related"></ul>
+                </section>
+            </div>
+
+            <aside class="detail__side">
+                <section class="panel detail__block">
+                    <h2 class="detail__h">Подходит для съёмки</h2>
+                    <div id="detail-usecases"></div>
+                </section>
+                <p id="detail-source" class="detail__source"></p>
+            </aside>
+        </div>
+    </article>
+</main>
+</body>
+</html>

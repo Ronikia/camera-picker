@@ -214,6 +214,18 @@ curl -k --resolve example.ge:443:127.0.0.1 https://example.ge/api/use-cases | he
 
 Должен прийти JSON со сценариями.
 
+### Обновление конфига nginx
+
+`deploy.sh` конфиг nginx **не трогает**. Если изменился `deploy/nginx/camera-picker.conf` (например, добавились адреса
+страниц `/cameras/`, `/lenses/`), после `git pull` скопируйте его вручную, подставив домен:
+
+```bash
+DOMAIN=example.ge   # ваш домен
+cd /var/www/camera-picker
+sed "s/example\.ge/$DOMAIN/g" deploy/nginx/camera-picker.conf | sudo tee /etc/nginx/sites-available/camera-picker >/dev/null
+sudo nginx -t && sudo systemctl reload nginx
+```
+
 ## 8. Cloudflare: DNS и режим SSL
 
 1. **DNS → Records → Add record**: тип `A`, имя `@` (или поддомен), IPv4 — `<IP>`, **Proxy status: Proxied** (оранжевое облако).

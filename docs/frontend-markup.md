@@ -392,3 +392,58 @@
   («85 мм» у фикса, «24–70 мм» у зума); не сравниваются (`better: null`), без подсветки.
 - `aperture_wide` — «f/1.8» или «f/2.8–4» (пара wide/tele); лучшее считается по `aperture_wide`.
 - `autofocus`, `stabilization`, `weather_sealed` — «Да» / «Нет», для подсветки `true` = 1; `null` — «—».
+
+## Страницы камеры и объектива
+
+Файлы: `public/camera.html` + `js/camera-page.js` (`/cameras/{brand}/{slug}`),
+`public/lens.html` + `js/lens-page.js` (`/lenses/{brand}/{mount}/{slug}`). Общий код — `js/detail.js`.
+Страница лежит на «глубоком» пути, поэтому css/js/ссылки в HTML абсолютные (`/css/app.css`, `/#catalog`).
+Путь разбирается из `location.pathname`; плохой путь или 404 от API → «Страница не найдена» + ссылка в каталог.
+Ссылки на страницы строят `cameraUrl()` / `lensUrl()` из `detail.js` (сегменты через `encodeURIComponent`);
+их же использует каталог: название модели в `.card__title` — ссылка `<a>`.
+
+Каркас (одинаковый у обеих страниц, статичный; JS заполняет только помеченное):
+
+```html
+<p id="detail-status" class="detail-status">Загрузка…</p>   <!-- сообщение; JS скрывает при успехе -->
+<article id="detail" hidden>                                <!-- JS снимает hidden -->
+    <p id="detail-kind" class="kicker"></p>                 <!-- «Камера» / «Объектив» -->
+    <h1 id="detail-title" class="detail__title"></h1>       <!-- бренд + модель, внутри span.tag--ok «проверено» -->
+    <div id="detail-specs" class="spec-groups"></div>       <!-- группы характеристик -->
+    <section id="detail-description">…</section>            <!-- JS добавляет <p> или скрывает секцию -->
+    <section id="detail-related" hidden>                    <!-- совместимые объективы/камеры; hidden снимает JS -->
+        <span id="detail-related-count"></span>             <!-- «(N)» -->
+        <ul id="detail-related-list" class="related"></ul>
+    </section>
+    <div id="detail-usecases"></div>                        <!-- сценарии -->
+    <p id="detail-source" class="detail__source"></p>       <!-- ссылка «Источник» и «Обновлено» -->
+</article>
+```
+
+Что создаёт JS:
+
+```html
+<!-- группа характеристик (пустые значения и пустые группы пропускаются) -->
+<section class="spec-group">
+    <h3 class="spec-group__title">Матрица</h3>
+    <dl class="spec-list"><div><dt>Разрешение</dt><dd>33 Мп</dd></div></dl>
+</section>
+
+<!-- сценарии: по убыванию match; ширина .fit__fill = match% -->
+<ul class="fit-list"><li class="fit">
+    <div class="fit__head"><span class="fit__name">Портрет</span><span class="fit__value">91% · ИИ 5/5</span></div>
+    <div class="fit__bar"><span class="fit__fill" style="width:91%"></span></div>
+</li></ul>
+
+<!-- совместимость: ссылка, подпись, метки (.tags/.tag как на карточке объектива) -->
+<li class="related__item">
+    <a class="related__link" href="/lenses/sony/sony-e/fe-85-f1-8">Sony FE 85mm F1.8</a>
+    <span class="related__meta">85 мм · f/1.8</span>
+    <ul class="tags"><li class="tag tag--ok">Родной байонет</li><li class="tag tag--warn">Кроп-режим · 10 Мп</li><li class="tag">На камере: 85 мм</li></ul>
+</li>
+```
+
+- Значение `null` → строка характеристики не показывается.
+- Ссылка «Источник» — только `http:`/`https:` (проверка через `new URL`), `target="_blank" rel="noopener noreferrer"`.
+- У компакта (`mount: null`) блок «Совместимые объективы» остаётся скрытым.
+- Данные — только через `textContent`, `innerHTML` не используется.

@@ -8,6 +8,7 @@ use App\Http\HttpException;
 use App\Http\JsonResponse;
 use App\Http\QueryParams;
 use App\Repository\CameraRepository;
+use App\Repository\LensRepository;
 use App\Repository\UseCaseRepository;
 
 final class CameraController
@@ -37,12 +38,15 @@ final class CameraController
     public function __construct(
         private readonly CameraRepository $cameras,
         private readonly UseCaseRepository $useCases,
+        private readonly LensRepository $lenses,
     ) {
     }
 
     /**
      * GET /api/cameras?use_case=portrait&mount=sony-e,canon-rf&sensor=full_frame,aps_c&type=mirrorless
-     *                 &price_min=800&price_max=2500&limit=20&offset=0
+     *                 &price_min=800&price_max=2500&lens=sony:sony-e:fe-85-f1-8&limit=20&offset=0
+     *
+     * С lens у каждой камеры есть поле compatibility (без lens поля нет).
      *
      * @param array<string, mixed> $query
      */
@@ -59,6 +63,23 @@ final class CameraController
             'data' => $result['items'],
             'meta' => ['total' => $result['total'], 'limit' => $limit, 'offset' => $offset],
         ]);
+    }
+
+    /**
+     * GET /api/cameras/{brand}/{slug} — полная карточка камеры.
+     *
+     * @param array<string, mixed> $query
+     * @param array<string, string> $params сегменты пути
+     */
+    public function show(array $query, array $params): JsonResponse
+    {
+        $brand = QueryParams::checkSlug($params['brand'] ?? '', 'brand');
+        $slug = QueryParams::checkSlug($params['slug'] ?? '', 'slug');
+
+        $camera = $this->cameras->findDetail($brand, $slug)
+            ?? throw new HttpException(404, 'Camera not found');
+
+        return new JsonResponse(['data' => $camera]);
     }
 
     /**
@@ -144,6 +165,12 @@ final class CameraController
         }
         if ($sensors !== []) {
             $filters['sensors'] = array_values(array_unique($sensors));
+        }
+
+        if (($raw = $params->string('lens')) !== null) {
+            [$brand, $mount, $slug] = QueryParams::checkLensKey($raw, 'lens');
+            $filters['lens'] = $this->lenses->findForCompatibility($brand, $mount, $slug)
+                ?? throw new HttpException(400, "Unknown lens \"{$raw}\"");
         }
 
         return $filters + $params->priceRange(self::MAX_PRICE);

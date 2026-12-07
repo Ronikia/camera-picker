@@ -1,4 +1,5 @@
 import { getCameras, getUseCases, getCameraFacets, getLenses, getLensFacets, compareCameras, compareLenses } from './api.js';
+import { cameraUrl, lensUrl } from './detail.js';
 
 //Работа с DOM.
 //Формат данных и параметры API — docs/development.md.
@@ -99,7 +100,10 @@ const renderCard = (camera) => {
     const body = createEl('div', 'card__body');
     const mount = camera.mount?.name ?? 'несъёмный объектив';
     const meta = createEl('p', 'card__meta', `Камера · ${mount} · ${camera.sensor_format.name}`);
-    const title = createEl('h3', 'card__title', `${camera.brand.name} ${camera.model}`);
+    const title = createEl('h3', 'card__title');
+    const titleLink = createEl('a', '', `${camera.brand.name} ${camera.model}`);
+    titleLink.href = cameraUrl(camera);
+    title.append(titleLink);
 
     const footer = createEl('div', 'card__footer');
     const price = createEl('span', 'card__price', camera.price_usd != null ? `$${camera.price_usd}` : '');
@@ -251,7 +255,10 @@ const renderLens = (lens) => {
 
     const body = createEl('div', 'card__body');
     const meta = createEl('p', 'card__meta', `Объектив · ${lens.mount.name} · ${lens.designed_for_format.name}`);
-    const title = createEl('h3', 'card__title', `${lens.brand.name} ${lens.model}`);
+    const title = createEl('h3', 'card__title');
+    const titleLink = createEl('a', '', `${lens.brand.name} ${lens.model}`);
+    titleLink.href = lensUrl(lens);
+    title.append(titleLink);
 
     const footer = createEl('div', 'card__footer');
     const price = createEl('span', 'card__price', lens.price_usd != null ? `$${lens.price_usd}` : '');

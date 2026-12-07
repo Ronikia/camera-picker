@@ -56,12 +56,23 @@ curl 'http://localhost:8000/api/cameras?type=mirrorless&sensor=full_frame'
 | `type` | `mirrorless,dslr` | `mirrorless` \| `dslr` \| `rangefinder` \| `compact`, через запятую |
 | `sensor` | `full_frame,aps_c` | `medium_format` \| `full_frame` \| `aps_c` (вместе с APS-C Canon) \| `m43` \| `one_inch`, через запятую |
 | `price_min`, `price_max` | `800`, `2500` | бюджет в USD; камеры без цены при заданном бюджете не показываются |
+| `lens` | `sony:sony-e:fe-85-f1-8` | `бренд:байонет:slug` объектива — только камеры, принимающие его без переходников (свой байонет; камеры Canon EF-S принимают и EF). Компакты не попадают. Неизвестный объектив — 400 |
 | `limit`, `offset` | `20`, `40` | пагинация, `limit` ≤ 100 |
 
 Ответ имеет вид `{ "data": [...], "meta": { "total", "limit", "offset" } }`, ошибка возвращается как `{ "error": { "status", "message" } }`.
 
 У каждой камеры есть поле `match` — процент соответствия сценарию (0–100), или `null`, если `use_case` не задан.
 Как он считается: `src/Scoring/CameraMatcher.php` (веса по сценариям в константе `WEIGHTS`).
+
+С `lens` у каждой камеры добавляется `compatibility` — та же структура, что у объективов при `camera`
+(`via: "native"`, `crop_mode`, `megapixels_on_camera`, `focal_on_camera_min_mm`, `focal_on_camera_max_mm`);
+расчёт — `src/Scoring/LensFit.php`. Без `lens` поля `compatibility` у камер нет. Фильтр работает и в `/api/cameras/facets`.
+
+### `GET /api/cameras/{brand}/{slug}`
+
+Карточка камеры: `{ "data": {...} }`. Поля — как у элемента `/api/cameras` (без `match`), плюс `description`,
+`source_url` (строка или `null`), `updated_at` (ISO 8601) и `use_cases` — все сценарии по `sort_order`:
+`[{ "slug", "name", "match": 0..100, "score": 1..5|null }]`. Неверный slug — 400, нет такой камеры — 404 `Camera not found`.
 
 ### `GET /api/cameras/facets`
 
@@ -148,6 +159,12 @@ curl 'http://localhost:8000/api/cameras?type=mirrorless&sensor=full_frame'
 - `focal_on_camera_*` — эквивалентное фокусное на этой камере (FE 85 на A6400 ≈ 130 мм).
 - Процент `match` пока считается по самому объективу, без учёта камеры.
 
+### `GET /api/lenses/{brand}/{mount}/{slug}`
+
+Карточка объектива: `{ "data": {...} }`. Поля — как у элемента `/api/lenses` (`compatibility: null`, без `match`),
+плюс `description`, `source_url`, `updated_at` и `use_cases` (как у камеры, из `lens_use_cases`).
+Неверный slug — 400, нет такого объектива — 404 `Lens not found`.
+
 ### `GET /api/lenses/facets`
 
 Те же параметры фильтров, что у `/api/lenses` (включая `camera`); правила счётчиков как у камер:
@@ -181,6 +198,18 @@ curl 'http://localhost:8000/api/cameras?type=mirrorless&sensor=full_frame'
 `rows` и `better` работают как у камер, `key` — поле объектива; полный список — `LensController::COMPARE_ROWS`.
 
 Разметка для элементов, которые создаёт JS, описана в [frontend-markup.md](frontend-markup.md).
+
+## Страницы
+
+| Адрес | Файл |
+|---|---|
+| `/` | `public/index.html` |
+| `/cameras/{brand}/{slug}` | `public/camera.html` |
+| `/lenses/{brand}/{mount}/{slug}` | `public/lens.html` |
+
+Dev-сервер (`public/index.php`) и nginx (`deploy/nginx/camera-picker.conf`) отдают HTML по префиксу `/cameras/`, `/lenses/`;
+данные страница берёт из `/api/cameras/{brand}/{slug}` и `/api/lenses/{brand}/{mount}/{slug}`.
+Роутер API поддерживает сегменты `{name}` в шаблонах (статический маршрут приоритетнее шаблонного).
 
 ## Импорт данных
 

@@ -15,7 +15,8 @@ export function getUseCases(signal) {
 /**
  * Список камер.
  *
- * @param {Object} [filters] { use_case, brand, mount, type, sensor, price_min, price_max, limit, offset }
+ * @param {Object} [filters] { use_case, brand, mount, type, sensor, lens, price_min, price_max, limit, offset }
+ *        lens — 'бренд:байонет:slug' объектива: только совместимые камеры, у каждой поле compatibility
  *        mount, type, sensor — строка или массив строк (несколько значений = ИЛИ): { mount: ['sony-e', 'canon-rf'] }
  *        пустые значения и пустые массивы пропускаются
  * @param {AbortSignal} [signal] чтобы отменить запрос (AbortController)
@@ -111,6 +112,35 @@ export function getLensFacets(filters = {}, signal) {
 }
 
 /**
+ * Одна камера с описанием и всеми сценариями.
+ *
+ * @param {string} brand slug бренда
+ * @param {string} slug slug камеры
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{data: Object}>} как элемент getCameras + description, source_url, updated_at,
+ *          use_cases: [{slug, name, match, score}]
+ * @throws {Error} с полем status (404, если камеры нет)
+ */
+export function getCamera(brand, slug, signal) {
+    return request(`/api/cameras/${encodeURIComponent(brand)}/${encodeURIComponent(slug)}`, {}, signal);
+}
+
+/**
+ * Один объектив с описанием и всеми сценариями.
+ *
+ * @param {string} brand slug бренда
+ * @param {string} mount slug байонета
+ * @param {string} slug slug объектива
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{data: Object}>} как элемент getLenses + description, source_url, updated_at, use_cases
+ * @throws {Error} с полем status (404, если объектива нет)
+ */
+export function getLens(brand, mount, slug, signal) {
+    const path = [brand, mount, slug].map(encodeURIComponent).join('/');
+    return request(`/api/lenses/${path}`, {}, signal);
+}
+
+/**
  * GET-запрос к API: параметры → query string, ответ → JSON, ошибка API → Error.
  */
 async function request(path, params, signal) {
@@ -128,7 +158,9 @@ async function request(path, params, signal) {
     const body = await response.json();
 
     if (!response.ok) {
-        throw new Error(body.error?.message ?? `HTTP ${response.status}`);
+        const error = new Error(body.error?.message ?? `HTTP ${response.status}`);
+        error.status = response.status; // чтобы страницы деталей отличали 404 от остальных ошибок
+        throw error;
     }
 
     return body;

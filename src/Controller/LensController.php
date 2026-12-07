@@ -81,6 +81,24 @@ final class LensController
     }
 
     /**
+     * GET /api/lenses/{brand}/{mount}/{slug} — полная карточка объектива.
+     *
+     * @param array<string, mixed> $query
+     * @param array<string, string> $params сегменты пути
+     */
+    public function show(array $query, array $params): JsonResponse
+    {
+        $brand = QueryParams::checkSlug($params['brand'] ?? '', 'brand');
+        $mount = QueryParams::checkSlug($params['mount'] ?? '', 'mount');
+        $slug = QueryParams::checkSlug($params['slug'] ?? '', 'slug');
+
+        $lens = $this->lenses->findDetail($brand, $mount, $slug)
+            ?? throw new HttpException(404, 'Lens not found');
+
+        return new JsonResponse(['data' => $lens]);
+    }
+
+    /**
      * GET /api/lenses/facets — счётчики для панели фильтров (те же параметры фильтров, что у index).
      *
      * @param array<string, mixed> $query

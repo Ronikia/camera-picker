@@ -962,3 +962,83 @@ body:has(#catalog[data-mode="cameras"]) #lens-compare-bar { display: none; }
     .hero { padding-top: 32px; }
     .scenario { min-height: 112px; }
 }
+
+/* ---------------------------------------------------------------- страницы камеры и объектива */
+
+.detail-page { padding-top: 24px; }
+
+.detail-status { padding: 48px 0; color: var(--muted); font-size: 1.05rem; }
+.detail-status a { color: var(--accent); font-weight: 600; }
+
+.detail__back { color: var(--muted); font-size: 0.875rem; }
+.detail__back:hover { color: var(--accent); }
+
+.detail__title { margin: 4px 0 24px; font-size: 1.75rem; line-height: 1.2; }
+.detail__verified { font-size: 0.75rem; vertical-align: middle; }
+
+.detail__grid { display: grid; gap: 20px; }
+.detail__main, .detail__side { display: grid; gap: 20px; align-content: start; min-width: 0; }
+
+.detail__block { padding: 20px; }
+.detail__h { margin: 0 0 16px; font-size: 1.1rem; }
+.detail__count { color: var(--muted); font-weight: 500; }
+.detail__block p { margin: 0; line-height: 1.6; }
+
+.spec-groups { display: grid; gap: 20px; }
+.spec-group__title {
+    margin: 0 0 8px;
+    color: var(--muted);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+.spec-list { margin: 0; padding: 4px 14px; background: var(--surface-2); border-radius: var(--radius-sm); }
+.spec-list > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border);
+}
+.spec-list > div:last-child { border-bottom: 0; }
+.spec-list dt { color: var(--muted); }
+.spec-list dd { margin: 0; font-weight: 600; text-align: right; }
+
+/* Сценарии: полоска соответствия */
+.fit-list { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.fit__head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; font-size: 0.9rem; }
+.fit__name { font-weight: 600; }
+.fit__value { color: var(--muted); white-space: nowrap; }
+.fit__bar { height: 8px; overflow: hidden; background: var(--surface-2); border-radius: 999px; }
+.fit__fill { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+
+/* Совместимые объективы / камеры */
+.related { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.related__item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    padding: 12px 14px;
+    background: var(--surface-2);
+    border-radius: var(--radius-sm);
+}
+.related__link { font-weight: 700; }
+.related__link:hover { color: var(--accent); }
+.related__meta { color: var(--muted); font-size: 0.875rem; }
+.related__item .tags { margin: 0; flex-basis: 100%; }
+.related__empty { color: var(--muted); }
+
+.detail__source { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; color: var(--muted); font-size: 0.875rem; }
+.detail__source a { color: var(--accent); }
+.detail__source a:hover { text-decoration: underline; }
+
+@media (min-width: 900px) {
+    .detail__grid { grid-template-columns: minmax(0, 3fr) minmax(280px, 2fr); }
+    .detail__title { font-size: 2.25rem; }
+}
+
+.card__title a, .related__link, .detail__back { color: inherit; text-decoration: none; }
+.detail__back { color: var(--muted); }
+.card__title a:hover { color: var(--accent); }

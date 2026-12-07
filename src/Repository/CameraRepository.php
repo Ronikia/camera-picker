@@ -5,17 +5,20 @@ declare(strict_types=1);
 namespace App\Repository;
 
 use App\Scoring\CameraMatcher;
+use App\Scoring\LensFit;
 use PDO;
 
 /**
  * Фильтры (значения уже провалидированы контроллером):
  *   brand?: string, use_case?: string,
  *   mounts?: list<string>, sensors?: list<string>, types?: list<string>  — несколько значений = ИЛИ,
- *   price_min?: int, price_max?: int  — камеры без цены при заданном бюджете не попадают.
+ *   price_min?: int, price_max?: int  — камеры без цены при заданном бюджете не попадают,
+ *   lens?: объектив из LensRepository::findForCompatibility() — только камеры, принимающие его без переходников;
+ *          у каждой камеры появляется поле compatibility.
  * Разные фильтры объединяются через И.
  *
  * @phpstan-type Filters array{brand?: string, use_case?: string, mounts?: list<string>, sensors?: list<string>,
- *                             types?: list<string>, price_min?: int, price_max?: int}
+ *                             types?: list<string>, price_min?: int, price_max?: int, lens?: array<string, mixed>}
  */
 final class CameraRepository
 {
@@ -67,7 +70,7 @@ final class CameraRepository
                     c.body_type, c.sensor_format, sf.name AS sensor_format_name,
                     c.megapixels, c.ibis, c.ibis_stops, c.video_max_resolution, c.video_max_fps,
                     c.iso_max, c.burst_fps, c.weather_sealed, c.weight_g, c.price_usd,
-                    c.release_year, c.verified, {$match} AS match
+                    c.release_year, c.verified, {$match} AS match, sf.crop_factor
              {$from}
              ORDER BY {$order}
              LIMIT :limit OFFSET :offset"
@@ -77,7 +80,8 @@ final class CameraRepository
         $stmt->bindValue(':offset', $offset, PDO::PARAM_INT);
         $stmt->execute();
 
-        $items = array_map($this->mapRow(...), $stmt->fetchAll());
+        $lens = $filters['lens'] ?? null;
+        $items = array_map(fn (array $row): array => $this->mapRow($row, $lens), $stmt->fetchAll());
 
         return ['items' => $items, 'total' => $total];
     }
@@ -155,6 +159,58 @@ final class CameraRepository
         }
 
         return $result;
+    }
+
+    /**
+     * Полная карточка камеры для страницы: поля как в списке (без match) + описание, источник,
+     * дата обновления и проценты по всем сценариям.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findDetail(string $brand, string $slug): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT c.id, c.slug, c.model,
+                    b.slug AS brand_slug, b.name AS brand_name,
+                    m.slug AS mount_slug, m.name AS mount_name,
+                    c.body_type, c.sensor_format, sf.name AS sensor_format_name,
+                    c.megapixels, c.ibis, c.ibis_stops, c.video_max_resolution, c.video_max_fps,
+                    c.iso_max, c.burst_fps, c.weather_sealed, c.weight_g, c.price_usd,
+                    c.release_year, c.verified, NULL AS match,
+                    c.description, c.source_url, c.updated_at
+               FROM cameras c
+               JOIN brands b ON b.id = c.brand_id
+               LEFT JOIN mounts m ON m.id = c.mount_id
+               JOIN sensor_formats sf ON sf.code = c.sensor_format
+              WHERE b.slug = :brand AND c.slug = :slug'
+        );
+        $stmt->execute(['brand' => $brand, 'slug' => $slug]);
+        $row = $stmt->fetch();
+        if ($row === false) {
+            return null;
+        }
+
+        $id = (int) $row['id'];
+        unset($row['id']);
+        $row['updated_at'] = (new \DateTimeImmutable($row['updated_at']))->format(\DATE_ATOM);
+        $camera = $this->mapRow($row);
+        unset($camera['match']);
+
+        $useCases = $this->pdo->prepare(
+            'SELECT u.slug, u.name, COALESCE(cu.match, 0) AS match, cu.score
+               FROM use_cases u
+               LEFT JOIN camera_use_cases cu ON cu.use_case_id = u.id AND cu.camera_id = :id
+              ORDER BY u.sort_order'
+        );
+        $useCases->execute(['id' => $id]);
+        $camera['use_cases'] = array_map(static fn (array $r): array => [
+            'slug'  => $r['slug'],
+            'name'  => $r['name'],
+            'match' => (int) $r['match'],
+            'score' => $r['score'] === null ? null : (int) $r['score'],
+        ], $useCases->fetchAll());
+
+        return $camera;
     }
 
     /**
@@ -342,6 +398,11 @@ final class CameraRepository
             $where[] = 'c.price_usd <= :price_max';
             $params['price_max'] = $filters['price_max'];
         }
+        if (isset($filters['lens'])) {
+            // Совместимость не участвует в счётчиках как отдельная группа — применяется всегда
+            $cameraMounts = LensRepository::cameraMountsFor($filters['lens']['mount']['slug']);
+            $where[] = 'm.slug IN (' . $this->placeholders('lens_mount', $cameraMounts, $params) . ')';
+        }
         if (isset($filters['use_case'])) {
             // Соответствие сценарию: процент из camera_use_cases, только подходящие камеры
             $join = ' JOIN camera_use_cases cu ON cu.camera_id = c.id
@@ -389,16 +450,25 @@ final class CameraRepository
     }
 
     /**
-     * @param array<string, mixed> $row
+     * @param array<string, mixed>      $row
+     * @param array<string, mixed>|null $lens объектив из фильтра — тогда добавляется compatibility
      * @return array<string, mixed>
      */
-    private function mapRow(array $row): array
+    private function mapRow(array $row, ?array $lens = null): array
     {
         foreach (self::FLOAT_COLUMNS as $column) {
             if ($row[$column] !== null) {
                 $row[$column] = (float) $row[$column];
             }
         }
+
+        $compatibility = $lens === null ? [] : ['compatibility' => LensFit::calculate(
+            $lens['crop_factor'],
+            (float) $row['crop_factor'],
+            $row['megapixels'],
+            $lens['focal_min_mm'],
+            $lens['focal_max_mm'],
+        )];
 
         return [
             'slug'          => $row['slug'],
@@ -409,9 +479,9 @@ final class CameraRepository
                 : ['slug' => $row['mount_slug'], 'name' => $row['mount_name']],
             'body_type'     => $row['body_type'],
             'sensor_format' => ['code' => $row['sensor_format'], 'name' => $row['sensor_format_name']],
-        ] + array_diff_key($row, array_flip([
+        ] + $compatibility + array_diff_key($row, array_flip([
             'slug', 'model', 'brand_slug', 'brand_name', 'mount_slug', 'mount_name',
-            'body_type', 'sensor_format', 'sensor_format_name',
+            'body_type', 'sensor_format', 'sensor_format_name', 'crop_factor',
         ]));
     }
 }

@@ -12,10 +12,15 @@ if (PHP_SAPI === 'cli-server') {
     if ($path !== '/' && is_file(__DIR__ . $path)) {
         return false;
     }
-    // Всё, что не API, — страница каталога
+    // Всё, что не API, — HTML-страница: камера, объектив или каталог
     if (!str_starts_with($path, '/api/')) {
+        $page = match (true) {
+            str_starts_with($path, '/cameras/') => 'camera.html',
+            str_starts_with($path, '/lenses/')  => 'lens.html',
+            default                             => 'index.html',
+        };
         header('Content-Type: text/html; charset=utf-8');
-        readfile(__DIR__ . '/index.html');
+        readfile(__DIR__ . '/' . $page);
         return true;
     }
 }
@@ -41,16 +46,25 @@ try {
     $router->get('/api/cameras', static fn (array $query): JsonResponse => (new CameraController(
         new CameraRepository(Database::connection()),
         new UseCaseRepository(Database::connection()),
+        new LensRepository(Database::connection()),
     ))->index($query));
 
     $router->get('/api/cameras/facets', static fn (array $query): JsonResponse => (new CameraController(
         new CameraRepository(Database::connection()),
         new UseCaseRepository(Database::connection()),
+        new LensRepository(Database::connection()),
     ))->facets($query));
+
+    $router->get('/api/cameras/{brand}/{slug}', static fn (array $query, array $params): JsonResponse => (new CameraController(
+        new CameraRepository(Database::connection()),
+        new UseCaseRepository(Database::connection()),
+        new LensRepository(Database::connection()),
+    ))->show($query, $params));
 
     $router->get('/api/cameras/compare', static fn (array $query): JsonResponse => (new CameraController(
         new CameraRepository(Database::connection()),
         new UseCaseRepository(Database::connection()),
+        new LensRepository(Database::connection()),
     ))->compare($query));
 
     $router->get('/api/lenses', static fn (array $query): JsonResponse => (new LensController(
@@ -64,6 +78,12 @@ try {
         new UseCaseRepository(Database::connection()),
         new CameraRepository(Database::connection()),
     ))->facets($query));
+
+    $router->get('/api/lenses/{brand}/{mount}/{slug}', static fn (array $query, array $params): JsonResponse => (new LensController(
+        new LensRepository(Database::connection()),
+        new UseCaseRepository(Database::connection()),
+        new CameraRepository(Database::connection()),
+    ))->show($query, $params));
 
     $router->get('/api/lenses/compare', static fn (array $query): JsonResponse => (new LensController(
         new LensRepository(Database::connection()),
